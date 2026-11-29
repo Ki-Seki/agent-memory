@@ -1526,6 +1526,12 @@ SETTINGS = {
     "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "other"}]}]},
 }
 
+# on one line and with no newline at its end, as another tool that keeps hooks in this file writes it
+CURSOR_HOOKS = (
+    '{"version":1,"hooks":{"sessionStart":[{"command":"otter sessionStart 2>/dev/null || true"}],'
+    '"preToolUse":[{"command":"otter preToolUse"}]}}'
+)
+
 
 class InstallTest(unittest.TestCase):
     def setUp(self):
@@ -1536,6 +1542,9 @@ class InstallTest(unittest.TestCase):
         (install.CODEX_DIR / "config.toml").write_text(CONFIG_TOML)
         (install.CODEX_DIR / "hooks.json").write_text(json.dumps(HOOKS_JSON, indent=2) + "\n")
         (install.CODEX_DIR / "AGENTS.md").write_text("")
+        install.CURSOR_DIR.mkdir(parents=True, exist_ok=True)
+        (install.CURSOR_DIR / "hooks.json").write_text(CURSOR_HOOKS)
+        (install.CLAUDE_DIR / "CLAUDE.md").unlink(missing_ok=True)  # left by a test that failed before uninstalling
         install.STATE_FILE.unlink(missing_ok=True)
 
     def snapshot(self):
@@ -1545,6 +1554,7 @@ class InstallTest(unittest.TestCase):
             install.CODEX_DIR / "config.toml",
             install.CODEX_DIR / "hooks.json",
             install.CODEX_DIR / "AGENTS.md",
+            install.CURSOR_DIR / "hooks.json",
         ]
         return {str(f): f.read_text() if f.exists() else None for f in files}
 
@@ -1582,6 +1592,16 @@ class InstallTest(unittest.TestCase):
             self.assertTrue(hook.endswith("hook prompt --tool claude-code || true"), hook)
             codex = json.loads(mid[str(install.CODEX_DIR / "hooks.json")])["hooks"]["UserPromptSubmit"]
             self.assertEqual(codex[-1]["hooks"][0]["additionalContextLimit"], 0)
+            raw = mid[str(install.CURSOR_DIR / "hooks.json")]
+            self.assertNotIn("\n", raw)  # still one line: the file is another tool's too
+            cursor = json.loads(raw)["hooks"]
+            # no hook for the end of a chat: Cursor cannot run one while its window closes
+            self.assertEqual(list(cursor), ["sessionStart", "preToolUse", "beforeSubmitPrompt", "stop"])
+            self.assertEqual(cursor["preToolUse"], [{"command": "otter preToolUse"}])
+            self.assertEqual(cursor["sessionStart"][0], {"command": "otter sessionStart 2>/dev/null || true"})
+            for event, name in (("sessionStart", "session-start"), ("beforeSubmitPrompt", "prompt"), ("stop", "stop")):
+                hook = cursor[event][-1]["command"]  # `|| true`: Cursor takes exit 2 from a hook as a refusal
+                self.assertTrue(hook.endswith(f" -m agent_memory hook {name} --tool cursor || true"), hook)
             with mock.patch("sys.stdin", io.StringIO("{}")):  # an event from a newer install is not refused
                 self.assertEqual(cli.main(["hook", "later-event", "--tool", "codex"]), 0)
             self.assertIn(install.PATH_LINE, rc.read_text())
@@ -1612,6 +1632,62 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual(after[path], text + '\n[projects."/new"]\ntrust_level = "trusted"\n')
             else:
                 self.assertEqual(after[path], text, path)
+
+    def test_cursor_with_no_hooks_file_gets_one_and_uninstall_takes_it_away(self):
+        hooks_file = install.CURSOR_DIR / "hooks.json"
+        hooks_file.unlink()
+
+        def cursor_checks():
+            return {text: ok for ok, text in install.doctor_checks() if text.startswith("Cursor")}
+
+        with (
+            mock.patch.object(install, "_login_path", return_value=None),
+            mock.patch("sys.stdout", io.StringIO()) as said,
+        ):
+            install.install(cursor=False)  # mem install --no-cursor
+            self.assertFalse(hooks_file.exists())
+            self.assertNotIn("Cursor: ", said.getvalue())  # no note about a tool it left alone
+            self.assertEqual(cursor_checks(), {})
+
+            install.install()
+            doc = json.loads(hooks_file.read_text())
+            self.assertEqual((doc["version"], list(doc["hooks"])), (1, ["sessionStart", "beforeSubmitPrompt", "stop"]))
+            self.assertIn("Cursor: chats have the memory from their next message.", said.getvalue())
+            hooks = ["Cursor sessionStart hook", "Cursor beforeSubmitPrompt hook", "Cursor stop hook"]
+            self.assertEqual(cursor_checks(), dict.fromkeys(hooks, True))
+
+            del doc["hooks"]["stop"]  # something rewrote the file without our hook
+            hooks_file.write_text(json.dumps(doc))
+            self.assertEqual(cursor_checks(), {**dict.fromkeys(hooks, True), "Cursor stop hook": False})
+            install.install()
+            self.assertEqual(cursor_checks(), dict.fromkeys(hooks, True))
+
+            install.uninstall()
+        self.assertFalse(hooks_file.exists())  # it held nothing but ours
+
+    def test_cursor_alone_still_gets_the_full_protocol_to_read(self):
+        from agent_memory import config
+
+        with mock.patch.object(install, "_login_path", return_value=None), mock.patch("sys.stdout", io.StringIO()):
+            install.install(claude=False, codex=False)
+            self.assertEqual(config.PROTOCOL_COPY.read_text(), config.PROTOCOL.read_text())  # its digest names it
+            checks = {text: ok for ok, text in install.doctor_checks()}
+            self.assertIs(checks["Cursor's PROTOCOL.md copy is current (else run `mem install`)"], True)
+            self.assertEqual([text for text in checks if text.startswith(("Claude", "Codex"))], [])
+            install.uninstall()
+        self.assertFalse(config.PROTOCOL_COPY.exists())
+        self.assertEqual((install.CURSOR_DIR / "hooks.json").read_text(), CURSOR_HOOKS)
+
+    def test_a_json_file_keeps_its_layout(self):
+        doc = {"version": 1, "hooks": {"stop": [{"command": "x"}]}}
+        for text in (
+            '{"version":1,"hooks":{"stop":[{"command":"x"}]}}',
+            '{"version": 1, "hooks": {"stop": [{"command": "x"}]}}\n',
+            json.dumps(doc, indent=4) + "\n",
+            json.dumps(doc, indent="\t"),
+        ):
+            self.assertEqual(install._json_like(text, json.loads(text)), text)
+        self.assertEqual(install._json_like(None, doc), json.dumps(doc, indent=2) + "\n")
 
 
 class ProfilesTest(unittest.TestCase):

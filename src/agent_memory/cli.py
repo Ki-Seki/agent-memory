@@ -254,7 +254,7 @@ def cmd_init(args):
 def cmd_install(args):
     from .install import install
 
-    install(dry_run=args.dry_run, claude=not args.no_claude, codex=not args.no_codex)
+    install(dry_run=args.dry_run, claude=not args.no_claude, codex=not args.no_codex, cursor=not args.no_cursor)
 
 
 def cmd_uninstall(args):
@@ -435,10 +435,11 @@ def main(argv=None):
     sp.add_argument("data_dir")
     sp.set_defaults(fn=cmd_init)
 
-    sp = sub.add_parser("install", help="wire hooks into Claude Code and Codex")
+    sp = sub.add_parser("install", help="wire hooks into Claude Code, Codex and Cursor")
     sp.add_argument("--dry-run", action="store_true")
     sp.add_argument("--no-claude", action="store_true")
     sp.add_argument("--no-codex", action="store_true")
+    sp.add_argument("--no-cursor", action="store_true")
     sp.set_defaults(fn=cmd_install)
 
     sp = sub.add_parser("uninstall", help="remove everything install added")
