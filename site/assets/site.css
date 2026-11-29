@@ -77,7 +77,7 @@ pre.code .c { color: var(--ink-3); }
 .hero::before { content: ""; position: absolute; inset: -240px 0 auto; height: 720px; z-index: -1; background: radial-gradient(60% 50% at 50% 40%, var(--accent-soft), transparent 70%); }
 .pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13px; color: var(--ink-2); }
 .pill b { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 12px; }
-.hero h1 { max-width: 18ch; text-wrap: balance; margin: 24px auto 0; font-size: clamp(40px, 6.4vw, 68px); font-weight: 680; line-height: 1.04; letter-spacing: -0.04em; }
+.hero h1 { max-width: 24ch; text-wrap: balance; margin: 24px auto 0; font-size: clamp(40px, 6.4vw, 68px); font-weight: 680; line-height: 1.04; letter-spacing: -0.04em; }
 .hero h1 em { font-style: normal; color: var(--accent); }
 .lede { max-width: 640px; margin: 22px auto 0; font-size: clamp(17px, 2vw, 19px); line-height: 1.6; color: var(--ink-2); }
 .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
@@ -104,13 +104,19 @@ section.band.alt { background: var(--panel); }
 .step::before { counter-increment: step; content: counter(step); display: grid; width: 28px; height: 28px; place-items: center; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 700; }
 .step h3 { margin-top: 16px; font-size: 17px; font-weight: 620; letter-spacing: -0.01em; }
 .step p { margin-top: 6px; font-size: 15px; color: var(--ink-2); }
-/* how it works: both tools read from and commit to one git repository; a remote, if any, reaches other machines.
+/* how it works: the tools read from and commit to one git repository; a remote, if any, reaches other machines.
    Wide windows lay it out left to right; narrow ones top to bottom, the wires turning with them. */
-.loop { --wire: var(--accent); --wire-2: color-mix(in srgb, var(--ink) 55%, transparent);
-  display: grid; grid-template-columns: minmax(0, 210px) minmax(104px, 1fr) minmax(0, 340px) minmax(72px, 0.6fr) minmax(0, 180px);
+.loop { --wire: var(--accent); --wire-2: color-mix(in srgb, var(--ink) 55%, transparent); --bracket: color-mix(in srgb, var(--ink) 30%, transparent);
+  display: grid; grid-template-columns: minmax(0, 196px) minmax(118px, 1fr) minmax(0, 340px) minmax(72px, 0.6fr) minmax(0, 180px);
   align-items: center; margin-top: 28px; padding: 44px 36px; border: 1px solid var(--line); border-radius: 16px;
   background: radial-gradient(70% 90% at 50% 50%, var(--accent-soft), transparent 70%), var(--panel); }
-.agents { display: grid; gap: 14px; }
+.agents { position: relative; display: grid; gap: 14px; }
+/* wide windows: a bracket gathers the tools, so the wires leave from all of them and not from the middle one */
+@media (min-width: 901px) {
+  .agents::after { content: ""; position: absolute; left: calc(100% + 5px); top: 31px; bottom: 31px; width: 9px; border: 1.5px solid var(--bracket); border-left: 0; border-radius: 0 7px 7px 0; }
+  .agents::before { content: ""; position: absolute; left: calc(100% + 5px); top: calc(50% - .75px); width: 9px; height: 1.5px; background: var(--bracket); }
+  .agents + .wire { padding-left: 24px; }
+}
 .agent { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
 .agent > div { display: grid; min-width: 0; line-height: 1.35; }
 .agent b, .remote b { font-size: 14.5px; font-weight: 620; }
@@ -156,7 +162,7 @@ section.band.alt { background: var(--panel); }
 
 @media (max-width: 900px) {
   .loop { grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 28px 18px; }
-  .agents { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, 520px); }
+  .agents { grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(100%, 660px); }
   .repo, .remote { width: min(100%, 420px); }
   .wire { display: flex; justify-content: center; gap: 36px; padding: 6px 0; }
   .lane { display: flex; align-items: center; gap: 10px; text-align: left; }
@@ -171,7 +177,7 @@ section.band.alt { background: var(--panel); }
   .lane.recall { flex-direction: row-reverse; }
   .lane.recall i::before, .lane.save i::after, .lane.both i::before, .lane.both i::after { border-left: 6px solid transparent; border-right: 6px solid transparent; }
 }
-@media (max-width: 480px) { .agent { padding: 10px; gap: 9px; } .agent-icon { width: 30px; height: 30px; } .agent span:not(.agent-icon) { font-size: 11px; } }
+@media (max-width: 640px) { .agents { grid-template-columns: minmax(0, 1fr); width: min(100%, 420px); } }
 
 .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin-top: 48px; border: 1px solid var(--line); border-radius: 16px; background: var(--line); overflow: hidden; }
 .feature { padding: 28px; background: var(--surface); }
