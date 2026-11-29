@@ -1,13 +1,13 @@
 [project]
 name = "agent-memory-git"
 version = "0.2.0"
-description = "Shared, git-backed memory for Claude Code and Codex."
+description = "Shared, git-backed memory for Claude Code, Codex and Cursor."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "Shichao Song" }]
-keywords = ["claude-code", "codex", "memory", "agents", "git"]
+keywords = ["claude-code", "codex", "cursor", "memory", "agents", "git"]
 classifiers = [
     "Environment :: Console",
     "Operating System :: MacOS",

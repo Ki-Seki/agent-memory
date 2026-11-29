@@ -5,7 +5,7 @@
 <h1 align="center">agent-memory</h1>
 
 <p align="center">
-  <b>One memory for Claude Code and Codex.</b><br>
+  <b>One memory for Claude Code, Codex and Cursor.</b><br>
   What your agents learn, kept as plain Markdown in a git repository you own.
 </p>
 
@@ -30,8 +30,8 @@
 
 ## Why agent-memory
 
-- **Tell one agent, both remember.** A preference you give Codex is there the next time Claude
-  Code starts, and the other way round, on every machine that pulls.
+- **Tell one agent, the others remember.** A preference you give Codex is there the next time
+  Claude Code or Cursor starts, on every machine that pulls.
 - **The right memories in each session.** Everything global, plus what was learned in this folder
   or repository, and nothing from your other projects.
 - **Memory in git.** One Markdown file per memory in a git repository you own, with where it came
@@ -61,7 +61,8 @@ mem install
 ```
 
 Codex asks you to trust new hooks once: open `/hooks` in Codex and enable the four agent-memory
-hooks. The [docs](https://ki-seki.github.io/agent-memory/docs.html#install) cover importing existing
+hooks; Claude Code and Cursor need no such step. The
+[docs](https://ki-seki.github.io/agent-memory/docs.html#install) cover importing existing
 memories, every file `mem install` changes, upgrading and uninstalling.
 
 ## How it works

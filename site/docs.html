@@ -6,7 +6,7 @@
 <title>Docs · agent-memory</title>
 <meta name="description" content="The details of agent-memory: the memory file, where memories load, what mem install changes, commands and configuration.">
 <meta property="og:title" content="agent-memory">
-<meta property="og:description" content="One memory for Claude Code and Codex, kept as plain Markdown in a git repository you own.">
+<meta property="og:description" content="One memory for Claude Code, Codex and Cursor, kept as plain Markdown in a git repository you own.">
 <meta property="og:image" content="assets/shots/memories-light.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%235b5bd6'/%3E%3Cpath d='M6.5 17v-5.75a2.75 2.75 0 0 1 5.5 0V17M12 11.25a2.75 2.75 0 0 1 5.5 0V14' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='17.5' cy='17.2' r='1.6' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/site.css">
@@ -98,7 +98,20 @@ mem install</code></pre>
         <tr><td><code>~/.codex/hooks.json</code></td><td>the same four hooks</td></tr>
         <tr><td><code>~/.codex/config.toml</code></td><td>Codex's own memories off; the data repository added to the writable roots</td></tr>
         <tr><td><code>~/.codex/AGENTS.md</code></td><td>a marked block with the protocol</td></tr>
+        <tr><td><code>~/.cursor/hooks.json</code></td><td>sessionStart, beforeSubmitPrompt and stop hooks, beside the hooks other tools keep there</td></tr>
         <tr><td><code>~/.zshrc</code> or <code>~/.bashrc</code></td><td>a marked block putting <code>~/.local/bin</code> on PATH, only if a new login shell lacks it</td></tr>
+      </tbody>
+    </table>
+    <p><b>Cursor.</b> Cursor gets the same memory, with these differences; <code>mem install --no-cursor</code> leaves it alone.</p>
+    <table>
+      <thead><tr><th>In Cursor</th><th>What happens</th></tr></thead>
+      <tbody>
+        <tr><td>The protocol</td><td>Cursor keeps user-wide rules in its settings, not in a file <code>mem install</code> could write, so the hooks put a short version before the index and name the full copy, which the agent reads before it saves</td></tr>
+        <tr><td>Saving a memory</td><td>by default Cursor asks before an agent writes outside the workspace, so it asks when a chat saves one</td></tr>
+        <tr><td>The end of a chat</td><td>has no hook, since Cursor cannot run one while a window closes; each turn's stop hook commits what the chat staged</td></tr>
+        <tr><td>Chats opened before <code>mem install</code></td><td>get their index with their next message</td></tr>
+        <tr><td>Claude Code's hooks</td><td>Cursor runs them too; agent-memory's give no index there and leave that to Cursor's own</td></tr>
+        <tr><td>Cloud and command-line agents</td><td>cloud agents do not run these hooks; the command-line agent is untested</td></tr>
       </tbody>
     </table>
     <p><b>Upgrading.</b> Run <code>mem update</code>, or use Update in <code>mem ui</code>'s Settings: both upgrade with uv and then run <code>mem install</code>, which refreshes the hooks and the protocol copies. <code>mem doctor</code> says when they are out of date.</p>
@@ -113,7 +126,7 @@ mem install</code></pre>
 
   <section id="profiles">
     <h2>Profiles</h2>
-    <p>A profile is a separate set of memories: its own data repository, with its own remote or none. Keep one area's memories from shaping another's: work and personal, or one client and the next. Both tools load and save memories in the active profile, sessions already running included: after a switch, a running session gets the new profile's index with its next message and saves there from then on. A reply already under way finishes in the profile before, and memories a session has already read stay in its context, so start a new session for a clean slate. When there is more than one profile, the index says which one it is from.</p>
+    <p>A profile is a separate set of memories: its own data repository, with its own remote or none. Keep one area's memories from shaping another's: work and personal, or one client and the next. Every tool loads and saves memories in the active profile, sessions already running included: after a switch, a running session gets the new profile's index with its next message and saves there from then on. A reply already under way finishes in the profile before, and memories a session has already read stay in its context, so start a new session for a clean slate. When there is more than one profile, the index says which one it is from.</p>
     <p>Each profile gets a name of two words, such as Quiet Harbor, picked when it is made, and a picture drawn from that name; neither changes. In <code>mem ui</code>, Settings opens on the active profile, and its picture at the bottom of the rail leads there: switch, add and remove profiles at its foot. Switching there also changes the profile the page shows, and first says what it means for running sessions, until you tick <i>Don't show this again</i>; the <a href="demo/#/settings">live demo</a> has two to try. From a terminal, use <code>mem profile</code>:</p>
 <pre><code>mem profile                                   list them; * marks the active one
 mem profile add ~/repos/agent-memory-work [--remote URL]   prints the name it got
@@ -125,7 +138,7 @@ mem profile remove quiet-harbor               forget it; the folder and remote s
   <section id="commands">
     <h2>Commands</h2>
 <pre><code>mem init DIR                    create the data repository and the config
-mem install [--dry-run]         wire the hooks and the protocol into both tools
+mem install [--dry-run]         wire the hooks and the protocol into each tool
 mem update                      update to the latest release, then mem install
 mem uninstall [--dry-run]       put those files back as they were
 mem import claude|codex         bring in each tool's existing memories

@@ -352,7 +352,7 @@ def cmd_hook(args):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="mem", description="Shared memory for Claude Code and Codex")
+    p = argparse.ArgumentParser(prog="mem", description="Shared memory for Claude Code, Codex and Cursor")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def scoped(sp):

@@ -421,9 +421,9 @@ def refresh_access():
 
 DATA_README = (
     "# agent-memory data\n\n"
-    "One Markdown file per memory under `memories/YYYY/MM/`, written by Claude Code and\n"
-    "Codex through the agent-memory hooks. Edit or delete files freely; every change is\n"
-    "a git commit.\n"
+    "One Markdown file per memory under `memories/YYYY/MM/`, written by Claude Code, Codex\n"
+    "and Cursor through the agent-memory hooks. Edit or delete files freely; every change\n"
+    "is a git commit.\n"
 )
 
 
