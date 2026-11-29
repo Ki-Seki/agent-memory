@@ -60,7 +60,7 @@ mem install --dry-run                # every change, as a diff
 mem install
 ```
 
-Codex asks you to trust new hooks once: open `/hooks` in Codex and enable the three agent-memory
+Codex asks you to trust new hooks once: open `/hooks` in Codex and enable the four agent-memory
 hooks. The [docs](https://ki-seki.github.io/agent-memory/docs.html#install) cover importing existing
 memories, every file `mem install` changes, upgrading and uninstalling.
 
