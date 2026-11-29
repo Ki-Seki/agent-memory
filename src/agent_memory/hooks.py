@@ -109,6 +109,13 @@ def flush(payload, tool, final):
         sdir = capture.session_dir(data_dir, tool, sid)
         if not sdir.is_dir() or not (data_dir / ".git").exists():
             continue
+        if not capture.read_session(sdir).get("tool"):
+            # The agent made this folder itself by writing into it: the one its index names was cleaned up
+            # after days without a turn. Say whose it is, or its memories are committed with no provenance.
+            capture.write_session(
+                sdir,
+                {"tool": tool, "session_id": sid, "model": payload.get("model"), "ctx": detect(payload.get("cwd"))},
+            )
         if payload.get("transcript_path"):
             capture.write_session(sdir, {"transcript_path": payload["transcript_path"]})
         committed = capture.flush(data_dir, sdir, final=final, lock_timeout=1.0 if final else 5.0)

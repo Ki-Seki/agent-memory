@@ -273,6 +273,29 @@ class EndToEndTest(unittest.TestCase):
         (DATA / "memories" / m["rel"]).unlink()  # the class shares DATA
         subprocess.run(["git", "-C", str(DATA), "commit", "-qam", "test: drop found-later"], check=True)
 
+    def test_a_folder_the_agent_made_again_gets_its_session_at_the_next_turn(self):
+        # the session's staging folder was cleaned up after days without a turn; the agent still had its path
+        # from the index and wrote a memory there, which made a folder with no .session.json
+        sdir = capture.session_dir(DATA, "claude-code", "s-idle")
+        sdir.mkdir(parents=True)
+        (sdir / "late-note.md").write_text(
+            "---\nname: late-note\ntype: project\nscope: here\ndescription: written after a long pause\n---\nFact.\n",
+            "utf-8",
+        )
+        payload = {"session_id": "s-idle", "cwd": self.proj, "transcript_path": str(ROOT / "s-idle.jsonl")}
+        run_hook("stop", "claude-code", payload)
+
+        m = {m["name"]: m for m in store.load_all(DATA)}["late-note"]
+        src = m["source"]
+        self.assertEqual((src["tool"], src["session_id"]), ("claude-code", "s-idle"))
+        self.assertEqual((src["cwd"], src["git_remote"]), (self.proj, "github.com/ki-seki/proj"))
+        self.assertEqual(src["transcript"], payload["transcript_path"])
+        subject = subprocess.run(["git", "-C", str(DATA), "log", "-1", "--format=%s"], capture_output=True, text=True)
+        self.assertIn("(claude-code", subject.stdout)  # not "(manual)"
+
+        (DATA / "memories" / m["rel"]).unlink()  # the class shares DATA
+        subprocess.run(["git", "-C", str(DATA), "commit", "-qam", "test: drop late-note"], check=True)
+
 
 class RetireTest(unittest.TestCase):
     """Retired memories stay in place, out of the index and the default searches, and can come back."""
