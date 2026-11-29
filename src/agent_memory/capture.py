@@ -227,7 +227,7 @@ def flush(data_dir, sdir, final=False, lock_timeout=5.0):
         return committed
 
 
-TOOLS = ("claude-code", "codex")  # the prefixes of staging folder names: <tool>-<session id>
+TOOLS = ("claude-code", "codex", "cursor")  # the prefixes of staging folder names: <tool>-<session id>
 
 
 def adopt(sdir):

@@ -17,6 +17,7 @@ atexit.register(shutil.rmtree, ROOT, ignore_errors=True)
 os.environ["AGENT_MEMORY_CONFIG_DIR"] = str(ROOT / "config")
 os.environ["CLAUDE_CONFIG_DIR"] = str(ROOT / "claude")
 os.environ["CODEX_HOME"] = str(ROOT / "codex")
+os.environ["CURSOR_CONFIG_DIR"] = str(ROOT / "cursor")
 DATA = ROOT / "data"
 os.environ["AGENT_MEMORY_DATA"] = str(DATA)
 
@@ -32,6 +33,27 @@ def run_hook(event, tool, payload):
     with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), mock.patch("sys.stdout", out):
         hooks.main(event, tool)
     return out.getvalue()
+
+
+def cursor_payload(chat, event, roots, **more):
+    """What Cursor sends a hook on stdin: the chat under two names, its workspace folders, and no `cwd`."""
+    return {
+        "conversation_id": chat,
+        "generation_id": "",
+        "model": "some-model-high",
+        "model_id": "some-model",
+        "session_id": chat,
+        "hook_event_name": event,
+        "cursor_version": "3.32.10",
+        "workspace_roots": roots,
+        "user_email": "someone@example.com",
+        "transcript_path": None,
+        **more,
+    }
+
+
+def cursor_context(out):
+    return json.loads(out)["additional_context"] if out else ""
 
 
 def make_repo(path, remote=None):
@@ -295,6 +317,141 @@ class EndToEndTest(unittest.TestCase):
 
         (DATA / "memories" / m["rel"]).unlink()  # the class shares DATA
         subprocess.run(["git", "-C", str(DATA), "commit", "-qam", "test: drop late-note"], check=True)
+
+
+class CursorTest(unittest.TestCase):
+    """Cursor: its own payload and answer, and a digest of the protocol before the index."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.proj = make_repo(ROOT / "cursor-work" / "a" / "proj", "git@github.com:Ki-Seki/proj.git")
+
+    def setUp(self):
+        from agent_memory import config
+
+        self.data = Path(make_repo(ROOT / "cursor-data" / self._testMethodName))
+        self.protocol = ROOT / "cursor-data" / "PROTOCOL.md"
+        self.protocol.write_text("the full protocol")
+        for patcher in (
+            mock.patch.dict(os.environ, {"AGENT_MEMORY_DATA": str(self.data)}),
+            mock.patch.object(config, "PROTOCOL_COPY", self.protocol),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def fact(self, sdir, name, scope="here"):
+        (sdir / f"{name}.md").write_text(
+            f"---\nname: {name}\ntype: project\nscope: {scope}\ndescription: about {name}\n---\nFact.\n", "utf-8"
+        )
+
+    def test_a_chat_gets_the_digest_and_its_workspace_index_and_its_memories_say_cursor(self):
+        from agent_memory import config
+
+        out = json.loads(run_hook("session-start", "cursor", cursor_payload("c1", "sessionStart", [self.proj])))
+        self.assertEqual(list(out), ["additional_context"])  # top level, not Claude Code's hookSpecificOutput
+        text = out["additional_context"]
+        self.assertTrue(text.startswith("# Shared memory\n"))
+        self.assertIn(f"the full protocol is at {self.protocol}.", text)
+        sdir = capture.session_dir(self.data, "cursor", "c1")
+        self.assertIn(f"\n# Shared memory index\nmemories: {self.data / 'memories'}\n", text)
+        self.assertIn(f"staging (write new memories here): {sdir}\n", text)
+        self.assertIn(f"location: cwd={self.proj}, remote=github.com/ki-seki/proj", text)  # not ~/.cursor
+        session = (sdir / capture.SESSION_FILE).read_text()
+        self.assertNotIn("example.com", session)  # the user's email is in every payload and is kept nowhere
+
+        self.fact(sdir, "build-uses-a-manifest")
+        transcript = str(ROOT / "cursor" / "projects" / "-work" / "agent-transcripts" / "c1" / "c1.jsonl")
+        run_hook("stop", "cursor", cursor_payload("c1", "stop", [self.proj], transcript_path=transcript))
+        src = store.load_all(self.data)[0]["source"]
+        self.assertEqual((src["tool"], src["session_id"], src["model"]), ("cursor", "c1", "some-model-high"))
+        self.assertEqual((src["cwd"], src["git_remote"]), (self.proj, "github.com/ki-seki/proj"))
+        self.assertEqual(src["transcript"], transcript)
+        self.assertNotIn("session_name", src)
+        subject = subprocess.run(
+            ["git", "-C", str(self.data), "log", "-1", "--format=%s"], capture_output=True, text=True
+        )
+        self.assertEqual(subject.stdout.strip(), "memory: +1 ~0 -0 (cursor)")
+
+        again = cursor_context(run_hook("session-start", "cursor", cursor_payload("c2", "sessionStart", [self.proj])))
+        self.assertIn("about build-uses-a-manifest", again)
+
+        with mock.patch.object(config, "PROTOCOL_COPY", self.protocol.with_name("absent.md")):
+            text = cursor_context(run_hook("session-start", "cursor", cursor_payload("c3", "sessionStart", [])))
+        self.assertIn(f"the full protocol is at {config.PROTOCOL}.", text)  # before `mem install` wrote the copy
+        self.assertIn(f"location: cwd={os.path.realpath(HOME)}", text)  # a window with no folder open
+
+    def test_the_digest_and_the_index_fit_what_cursor_keeps(self):
+        mems = [
+            {
+                "id": f"m{i}",
+                "name": "",
+                "type": "feedback",
+                "scope": "global" if i % 2 else "here",
+                "description": "x" * 140,
+                "created": "",
+                "updated": "",
+                "supersedes": [],
+                "source": {"cwd": self.proj},
+                "rel": f"2026/10/m{i}.md",
+            }
+            for i in range(400)
+        ]
+        with mock.patch.object(store, "load_all", return_value=mems):
+            text = cursor_context(
+                run_hook("session-start", "cursor", cursor_payload("c1", "sessionStart", [self.proj]))
+            )
+        self.assertLess(len(hooks.SWITCHED + text), 10000)  # Cursor drops a hook's context longer than that
+        self.assertGreater(len(text), 8000)  # and the room there is gets used
+        self.assertTrue(text.startswith("# Shared memory\n"))
+        self.assertIn("more: `mem list --global`", text)
+        self.assertIn("more: `mem list --here`", text)
+
+    def test_a_chat_with_no_index_gets_one_with_its_next_message(self):
+        # Cursor runs sessionStart once, for a new chat: one from before `mem install` never had it
+        chat = cursor_payload("c-old", "beforeSubmitPrompt", [self.proj], prompt="go on")
+        text = cursor_context(run_hook("prompt", "cursor", chat))
+        self.assertTrue(text.startswith("# Shared memory\n"))
+        self.assertIn(str(capture.session_dir(self.data, "cursor", "c-old")), text)
+        self.assertEqual(run_hook("prompt", "cursor", chat), "")  # once
+        # the other tools give the index when a session starts or resumes, so their prompt hook stays silent
+        self.assertEqual(run_hook("prompt", "claude-code", {"session_id": "s-old", "cwd": self.proj}), "")
+
+        new = cursor_payload("c-new", "sessionStart", [self.proj])
+        run_hook("session-start", "cursor", new)
+        self.assertEqual(run_hook("prompt", "cursor", {**new, "hook_event_name": "beforeSubmitPrompt"}), "")
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(new))), mock.patch("sys.stdout", io.StringIO()) as out:
+            self.assertEqual(cli.main(["hook", "prompt", "--tool", "cursor"]), 0)  # the command Cursor runs
+        self.assertEqual(out.getvalue(), "")
+
+    def test_claude_codes_hooks_give_no_index_when_cursor_runs_them(self):
+        # Cursor also loads the hooks in Claude Code's settings and runs them with its own payload
+        chat = cursor_payload("c1", "sessionStart", [self.proj])
+        self.assertEqual(run_hook("session-start", "claude-code", chat), "")
+        self.assertEqual(run_hook("prompt", "claude-code", {**chat, "hook_event_name": "beforeSubmitPrompt"}), "")
+        self.assertFalse(capture.session_dir(self.data, "claude-code", "c1").exists())
+        self.assertNotEqual(run_hook("session-start", "claude-code", {"session_id": "s1", "cwd": self.proj}), "")
+
+        # a chat from before Cursor had hooks of its own staged under Claude Code's name: stop still commits it
+        sdir = capture.session_dir(self.data, "claude-code", "c0")
+        sdir.mkdir(parents=True)
+        capture.write_session(sdir, {"tool": "claude-code", "session_id": "c0"})
+        self.fact(sdir, "staged-before", scope="global")
+        run_hook("stop", "claude-code", cursor_payload("c0", "stop", [self.proj]))
+        self.assertEqual([m["name"] for m in store.load_all(self.data)], ["staged-before"])
+
+    def test_a_staging_folder_with_no_session_info_is_credited_to_its_cursor_chat(self):
+        sdir = capture.session_dir(self.data, "cursor", "c-orphan")
+        sdir.mkdir(parents=True)
+        self.fact(sdir, "found-later", scope="global")
+        transcript = ROOT / "cursor" / "projects" / "-work" / "agent-transcripts" / "c-orphan" / "c-orphan.jsonl"
+        transcript.parent.mkdir(parents=True, exist_ok=True)
+        transcript.write_text(json.dumps({"role": "user", "message": {"content": []}}) + "\n")
+        old = time.time() - capture.ORPHAN_AGE - 60
+        os.utime(sdir, (old, old))
+
+        self.assertTrue(capture.recover_orphans(self.data))
+        src = store.load_all(self.data)[0]["source"]
+        self.assertEqual(src, {"tool": "cursor", "session_id": "c-orphan", "transcript": str(transcript)})
 
 
 class RetireTest(unittest.TestCase):
@@ -1635,6 +1792,23 @@ class ProfilesTest(unittest.TestCase):
         self.assertIn(f"profile: {work} ", text)  # compaction loads the active profile too
 
         self.assertEqual(run_hook("prompt", "codex", {"session_id": "s-new", "cwd": str(self.root)}), "")
+
+    def test_a_cursor_chat_follows_the_active_profile(self):
+        from agent_memory import profiles
+
+        pid, _ = profiles.add(self.work)
+        found = profiles.listing()[0]
+        work, personal = found[pid]["name"], found["default"]["name"]
+        chat = cursor_payload("c-run", "beforeSubmitPrompt", [str(self.root)], prompt="go on")
+        self.assertIn(f"profile: {work} ", cursor_context(run_hook("session-start", "cursor", chat)))
+        self.assertEqual(run_hook("prompt", "cursor", chat), "")
+
+        profiles.use("default")  # the user switches while the chat is open
+        text = cursor_context(run_hook("prompt", "cursor", chat))
+        self.assertTrue(text.startswith(hooks.SWITCHED + "# Shared memory\n"))
+        self.assertIn(f"profile: {personal} ", text)
+        self.assertIn(str(capture.session_dir(self.personal, "cursor", "c-run")), text)
+        self.assertEqual(run_hook("prompt", "cursor", chat), "")  # said once
 
     def test_init_points_the_active_profile(self):
         from agent_memory import config, profiles
