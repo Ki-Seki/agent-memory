@@ -68,6 +68,7 @@ def _from_cursor(payload):
         "cwd": roots[0] if roots else str(HOME),  # a window with no folder open
         "model": None if model == "unknown" else model,  # "unknown" is what sessionEnd sends
         "transcript_path": payload.get("transcript_path"),
+        "ide": "composer_mode" in payload,  # a chat in Cursor's IDE; its command-line agent sends none
     }
 
 
@@ -138,20 +139,31 @@ def _shown(sdir):
 
 
 def prompt(payload, tool, data_dir):
-    """The active profile's index when the session last got another profile's; None when nothing changed.
-    Running sessions follow the active profile, so a switch reaches them with their next message."""
+    """The index, when this message has to bring it; None when the session has what it needs.
+
+    That is the active profile's index after the session last got another profile's: running sessions follow
+    the active profile, so a switch reaches them with their next message. For Cursor it is also the first
+    message this hook sees in a chat."""
     sid = payload.get("session_id")
     if not sid:
         return None
     seen = [(_shown(sdir), d) for d in profiles.dirs() if (sdir := capture.session_dir(d, tool, str(sid))).is_dir()]
-    if not seen:
-        # Claude Code and Codex run SessionStart whenever a session starts or resumes, and that gives the
-        # index. Cursor runs sessionStart once, for a new chat: one from before agent-memory was installed,
-        # or one that goes on after its folder went (when it ended, or after days without a turn), gets
-        # its index here.
-        return session_start(payload, tool, data_dir) if tool == "cursor" else None
-    if max(seen, key=lambda s: s[0])[1] == data_dir:
-        return None  # this profile's index is the latest
+    latest = max(seen, key=lambda s: s[0])[1] if seen else None
+    switched = latest not in (None, data_dir)
+    if tool == "cursor":
+        # Cursor's IDE makes a chat when its first message is sent. It starts sessionStart without waiting
+        # for it and builds the request meanwhile, so what that hook returns comes too late and never
+        # reaches the model. This hook it does wait for. So a chat gets its index with the first message
+        # this hook sees, whatever sessionStart did; that also covers a chat from before agent-memory was
+        # installed and one that goes on after its staging folder went.
+        sdir = capture.session_dir(data_dir, tool, str(sid))
+        if not switched and capture.read_session(sdir).get("prompted"):
+            return None
+        text = (SWITCHED if switched else "") + session_start(payload, tool, data_dir)
+        capture.write_session(sdir, {"prompted": True})
+        return text
+    if not switched:
+        return None  # no index yet (SessionStart gives it), or this profile's is the latest
     return SWITCHED + session_start(payload, tool, data_dir)
 
 
@@ -179,7 +191,8 @@ def flush(payload, tool, final):
 
 def _context(tool, event, text):
     if tool == "cursor":
-        return json.dumps({"additional_context": text}, ensure_ascii=False)
+        go_on = {"continue": True} if event == "UserPromptSubmit" else {}  # the message itself is let through
+        return json.dumps({**go_on, "additional_context": text}, ensure_ascii=False)
     return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}, ensure_ascii=False)
 
 
@@ -198,6 +211,8 @@ def main(event, tool):
         if tool == "cursor":
             payload = _from_cursor(payload)
         if event == "session-start":
+            if tool == "cursor" and payload.get("ide"):
+                return 0  # the IDE takes nothing from this hook in time: see prompt()
             print(_context(tool, "SessionStart", session_start(payload, tool, data_dir)))
         elif event == "prompt":
             text = prompt(payload, tool, data_dir)
