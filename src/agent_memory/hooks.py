@@ -147,7 +147,8 @@ def prompt(payload, tool, data_dir):
     if not seen:
         # Claude Code and Codex run SessionStart whenever a session starts or resumes, and that gives the
         # index. Cursor runs sessionStart once, for a new chat: one from before agent-memory was installed,
-        # or one whose folder was cleaned up after days without a turn, gets its index here.
+        # or one that goes on after its folder went (when it ended, or after days without a turn), gets
+        # its index here.
         return session_start(payload, tool, data_dir) if tool == "cursor" else None
     if max(seen, key=lambda s: s[0])[1] == data_dir:
         return None  # this profile's index is the latest

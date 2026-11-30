@@ -98,7 +98,8 @@ mem install</code></pre>
         <tr><td><code>~/.codex/hooks.json</code></td><td>the same four hooks</td></tr>
         <tr><td><code>~/.codex/config.toml</code></td><td>Codex's own memories off; the data repository added to the writable roots</td></tr>
         <tr><td><code>~/.codex/AGENTS.md</code></td><td>a marked block with the protocol</td></tr>
-        <tr><td><code>~/.cursor/hooks.json</code></td><td>sessionStart, beforeSubmitPrompt and stop hooks, beside the hooks other tools keep there</td></tr>
+        <tr><td><code>~/.cursor/hooks.json</code></td><td>sessionStart, beforeSubmitPrompt, stop and sessionEnd hooks, beside the hooks other tools keep there</td></tr>
+        <tr><td><code>~/.cursor/cli-config.json</code></td><td>write permission on the data repository for Cursor's command-line agent, if it has run on this machine</td></tr>
         <tr><td><code>~/.zshrc</code> or <code>~/.bashrc</code></td><td>a marked block putting <code>~/.local/bin</code> on PATH, only if a new login shell lacks it</td></tr>
       </tbody>
     </table>
@@ -107,11 +108,11 @@ mem install</code></pre>
       <thead><tr><th>In Cursor</th><th>What happens</th></tr></thead>
       <tbody>
         <tr><td>The protocol</td><td>Cursor keeps user-wide rules in its settings, not in a file <code>mem install</code> could write, so the hooks put a short version before the index and name the full copy, which the agent reads before it saves</td></tr>
-        <tr><td>Saving a memory</td><td>by default Cursor asks before an agent writes outside the workspace, so it asks when a chat saves one</td></tr>
-        <tr><td>The end of a chat</td><td>has no hook, since Cursor cannot run one while a window closes; each turn's stop hook commits what the chat staged</td></tr>
+        <tr><td>Saving a memory</td><td>Cursor's IDE asks before an agent writes outside the workspace, so it asks when a chat saves one, until you turn External-File Protection off in its settings; the command-line agent has the permission <code>mem install</code> gives it</td></tr>
         <tr><td>Chats opened before <code>mem install</code></td><td>get their index with their next message</td></tr>
         <tr><td>Claude Code's hooks</td><td>Cursor runs them too; agent-memory's give no index there and leave that to Cursor's own</td></tr>
-        <tr><td>Cloud and command-line agents</td><td>cloud agents do not run these hooks; the command-line agent is untested</td></tr>
+        <tr><td>The command-line agent</td><td>run without a terminal to talk in (<code>-p</code>), it fires only sessionStart and sessionEnd, so its memories are committed when the run ends</td></tr>
+        <tr><td>Cloud agents</td><td>do not run these hooks</td></tr>
       </tbody>
     </table>
     <p><b>Upgrading.</b> Run <code>mem update</code>, or use Update in <code>mem ui</code>'s Settings: both upgrade with uv and then run <code>mem install</code>, which refreshes the hooks and the protocol copies. <code>mem doctor</code> says when they are out of date.</p>
@@ -132,7 +133,7 @@ mem install</code></pre>
 mem profile add ~/repos/agent-memory-work [--remote URL]   prints the name it got
 mem profile use quiet-harbor                  sessions use Quiet Harbor from their next message
 mem profile remove quiet-harbor               forget it; the folder and remote stay</code></pre>
-    <p>A new or empty folder becomes a fresh repository, or a clone of the remote when that already has memories; an existing memory repository is used as it is. Folders holding anything else are refused. Adding or removing a profile also updates the folders Claude Code and Codex may read and write, without touching the hooks.</p>
+    <p>A new or empty folder becomes a fresh repository, or a clone of the remote when that already has memories; an existing memory repository is used as it is. Folders holding anything else are refused. Adding or removing a profile also updates the folders the tools may read and write, without touching the hooks.</p>
   </section>
 
   <section id="commands">

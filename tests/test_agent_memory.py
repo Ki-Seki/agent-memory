@@ -423,6 +423,27 @@ class CursorTest(unittest.TestCase):
             self.assertEqual(cli.main(["hook", "prompt", "--tool", "cursor"]), 0)  # the command Cursor runs
         self.assertEqual(out.getvalue(), "")
 
+    def test_the_end_of_a_chat_commits_what_it_staged(self):
+        # Cursor's command-line agent, run with -p, fires sessionStart and sessionEnd and no stop between them
+        chat = cursor_payload("c-cli", "sessionStart", [self.proj], model="auto-smart")
+        run_hook("session-start", "cursor", chat)
+        sdir = capture.session_dir(self.data, "cursor", "c-cli")
+        self.fact(sdir, "written-in-a-run")
+        end = {**chat, "hook_event_name": "sessionEnd", "reason": "completed", "transcript_path": "/t/c-cli.jsonl"}
+        run_hook("session-end", "cursor", end)
+        src = store.load_all(self.data)[0]["source"]
+        self.assertEqual((src["tool"], src["session_id"], src["model"]), ("cursor", "c-cli", "auto-smart"))
+        self.assertEqual((src["cwd"], src["transcript"]), (self.proj, "/t/c-cli.jsonl"))
+        self.assertFalse(sdir.exists())  # nothing left in it
+
+        # the same chat continued: no new sessionStart, and the agent writes into the folder its index named
+        sdir.mkdir()
+        self.fact(sdir, "written-after-continuing", scope="global")
+        run_hook("session-end", "cursor", {**end, "model": "unknown"})  # what the IDE sends as the model there
+        src = {m["name"]: m for m in store.load_all(self.data)}["written-after-continuing"]["source"]
+        self.assertEqual((src["tool"], src["session_id"], src["cwd"]), ("cursor", "c-cli", self.proj))
+        self.assertNotIn("model", src)
+
     def test_claude_codes_hooks_give_no_index_when_cursor_runs_them(self):
         # Cursor also loads the hooks in Claude Code's settings and runs them with its own payload
         chat = cursor_payload("c1", "sessionStart", [self.proj])
@@ -1527,6 +1548,9 @@ SETTINGS = {
     "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "other"}]}]},
 }
 
+# what Cursor's command-line agent keeps, among much else, once it has run
+CURSOR_CLI = {"permissions": {"allow": ["Shell(ls)"], "deny": []}, "version": 1, "editor": {"vimMode": False}}
+
 # on one line and with no newline at its end, as another tool that keeps hooks in this file writes it
 CURSOR_HOOKS = (
     '{"version":1,"hooks":{"sessionStart":[{"command":"otter sessionStart 2>/dev/null || true"}],'
@@ -1545,6 +1569,7 @@ class InstallTest(unittest.TestCase):
         (install.CODEX_DIR / "AGENTS.md").write_text("")
         install.CURSOR_DIR.mkdir(parents=True, exist_ok=True)
         (install.CURSOR_DIR / "hooks.json").write_text(CURSOR_HOOKS)
+        (install.CURSOR_DIR / "cli-config.json").write_text(json.dumps(CURSOR_CLI, indent=2) + "\n")
         (install.CLAUDE_DIR / "CLAUDE.md").unlink(missing_ok=True)  # left by a test that failed before uninstalling
         install.STATE_FILE.unlink(missing_ok=True)
 
@@ -1556,6 +1581,7 @@ class InstallTest(unittest.TestCase):
             install.CODEX_DIR / "hooks.json",
             install.CODEX_DIR / "AGENTS.md",
             install.CURSOR_DIR / "hooks.json",
+            install.CURSOR_DIR / "cli-config.json",
         ]
         return {str(f): f.read_text() if f.exists() else None for f in files}
 
@@ -1596,13 +1622,17 @@ class InstallTest(unittest.TestCase):
             raw = mid[str(install.CURSOR_DIR / "hooks.json")]
             self.assertNotIn("\n", raw)  # still one line: the file is another tool's too
             cursor = json.loads(raw)["hooks"]
-            # no hook for the end of a chat: Cursor cannot run one while its window closes
-            self.assertEqual(list(cursor), ["sessionStart", "preToolUse", "beforeSubmitPrompt", "stop"])
+            self.assertEqual(list(cursor), ["sessionStart", "preToolUse", "beforeSubmitPrompt", "stop", "sessionEnd"])
             self.assertEqual(cursor["preToolUse"], [{"command": "otter preToolUse"}])
             self.assertEqual(cursor["sessionStart"][0], {"command": "otter sessionStart 2>/dev/null || true"})
-            for event, name in (("sessionStart", "session-start"), ("beforeSubmitPrompt", "prompt"), ("stop", "stop")):
+            events = {"sessionStart": "session-start", "beforeSubmitPrompt": "prompt", "stop": "stop"}
+            for event, name in {**events, "sessionEnd": "session-end"}.items():
                 hook = cursor[event][-1]["command"]  # `|| true`: Cursor takes exit 2 from a hook as a refusal
                 self.assertTrue(hook.endswith(f" -m agent_memory hook {name} --tool cursor || true"), hook)
+            cli_config = json.loads(mid[str(install.CURSOR_DIR / "cli-config.json")])
+            # its command-line agent may write memories unasked; all else in its config is as it was
+            self.assertEqual(cli_config["permissions"], {"allow": ["Shell(ls)", f"Write({DATA}/**)"], "deny": []})
+            self.assertEqual({**cli_config, "permissions": CURSOR_CLI["permissions"]}, CURSOR_CLI)
             with mock.patch("sys.stdin", io.StringIO("{}")):  # an event from a newer install is not refused
                 self.assertEqual(cli.main(["hook", "later-event", "--tool", "codex"]), 0)
             self.assertIn(install.PATH_LINE, rc.read_text())
@@ -1639,7 +1669,10 @@ class InstallTest(unittest.TestCase):
         hooks_file.unlink()
 
         def cursor_checks():
-            return {text: ok for ok, text in install.doctor_checks() if text.startswith("Cursor")}
+            return {text: ok for ok, text in install.doctor_checks() if text.startswith("Cursor ")}
+
+        cli_config = install.CURSOR_DIR / "cli-config.json"
+        may_write = "Cursor's command-line agent may write memories (else run `mem install`)"
 
         with (
             mock.patch.object(install, "_login_path", return_value=None),
@@ -1652,9 +1685,10 @@ class InstallTest(unittest.TestCase):
 
             install.install()
             doc = json.loads(hooks_file.read_text())
-            self.assertEqual((doc["version"], list(doc["hooks"])), (1, ["sessionStart", "beforeSubmitPrompt", "stop"]))
+            events = ["sessionStart", "beforeSubmitPrompt", "stop", "sessionEnd"]
+            self.assertEqual((doc["version"], list(doc["hooks"])), (1, events))
             self.assertIn("Cursor: chats have the memory from their next message.", said.getvalue())
-            hooks = ["Cursor sessionStart hook", "Cursor beforeSubmitPrompt hook", "Cursor stop hook"]
+            hooks = [f"Cursor {event} hook" for event in events]
             self.assertEqual(cursor_checks(), dict.fromkeys(hooks, True))
 
             del doc["hooks"]["stop"]  # something rewrote the file without our hook
@@ -1663,8 +1697,27 @@ class InstallTest(unittest.TestCase):
             install.install()
             self.assertEqual(cursor_checks(), dict.fromkeys(hooks, True))
 
+            self.assertIs(dict((text, ok) for ok, text in install.doctor_checks())[may_write], True)
             install.uninstall()
-        self.assertFalse(hooks_file.exists())  # it held nothing but ours
+            self.assertFalse(hooks_file.exists())  # it held nothing but ours
+
+            # its command-line agent: permissions its config never had are made, and go again
+            cli_config.write_text(json.dumps({"version": 1}))
+            install.install()
+            self.assertEqual(
+                json.loads(cli_config.read_text())["permissions"], {"allow": [f"Write({DATA}/**)"], "deny": []}
+            )
+            cli_config.write_text(json.dumps({"version": 1, "permissions": {"allow": [], "deny": []}}))  # it lost them
+            self.assertIs(dict((text, ok) for ok, text in install.doctor_checks())[may_write], False)
+            install.install()
+            install.uninstall()
+            self.assertEqual(json.loads(cli_config.read_text()), {"version": 1})
+
+            cli_config.unlink()  # the agent never ran here: no config is made for it, and there is nothing to check
+            install.install()
+            self.assertFalse(cli_config.exists())
+            self.assertNotIn(may_write, [text for _, text in install.doctor_checks()])
+            install.uninstall()
 
     def test_cursor_alone_still_gets_the_full_protocol_to_read(self):
         from agent_memory import config
@@ -1909,15 +1962,19 @@ class ProfilesTest(unittest.TestCase):
         (install.CODEX_DIR / "config.toml").write_text(CONFIG_TOML)
         (install.CODEX_DIR / "hooks.json").write_text(json.dumps(HOOKS_JSON, indent=2) + "\n")
         (install.CODEX_DIR / "AGENTS.md").write_text("")
+        install.CURSOR_DIR.mkdir(parents=True, exist_ok=True)
+        (install.CURSOR_DIR / "cli-config.json").write_text(json.dumps(CURSOR_CLI, indent=2) + "\n")
         install.STATE_FILE.unlink(missing_ok=True)
         self.assertEqual(install.refresh_access(), [])  # nothing before `mem install`
 
         def reach():
             allow = json.loads((install.CLAUDE_DIR / "settings.json").read_text())["permissions"]["allow"]
             roots = tomllib.loads((install.CODEX_DIR / "config.toml").read_text())["sandbox_workspace_write"]
+            cursor = json.loads((install.CURSOR_DIR / "cli-config.json").read_text())["permissions"]["allow"]
             return (
                 {d.name for d in (self.personal, self.work) if f"Edit({install._home_rel(d)}/**)" in allow},
                 {d.name for d in (self.personal, self.work) if str(d) in roots.get("writable_roots", [])},
+                {d.name for d in (self.personal, self.work) if f"Write({d}/**)" in cursor},
             )
 
         with (
@@ -1925,15 +1982,15 @@ class ProfilesTest(unittest.TestCase):
             mock.patch("sys.stdout", io.StringIO()),
         ):
             install.install()
-            self.assertEqual(reach(), ({"personal"}, {"personal"}))
+            self.assertEqual(reach(), ({"personal"}, {"personal"}, {"personal"}))
             profiles.add(self.work)
             hooks_before = (install.CODEX_DIR / "hooks.json").read_text()
-            self.assertEqual(install.refresh_access(), ["Claude Code", "Codex"])
-            self.assertEqual(reach(), ({"personal", "work"}, {"personal", "work"}))
+            self.assertEqual(install.refresh_access(), ["Claude Code", "Codex", "Cursor"])
+            self.assertEqual(reach(), ({"personal", "work"}, {"personal", "work"}, {"personal", "work"}))
             self.assertEqual((install.CODEX_DIR / "hooks.json").read_text(), hooks_before)  # no new trust prompt
             profiles.remove("default")
             install.refresh_access()
-            self.assertEqual(reach(), ({"work"}, {"work"}))
+            self.assertEqual(reach(), ({"work"}, {"work"}, {"work"}))
 
             state = json.loads(install.STATE_FILE.read_text())  # as an install from before profiles recorded it
             state["codex.writable_root"] = state.pop("codex.writable_roots")[0]
@@ -1943,6 +2000,7 @@ class ProfilesTest(unittest.TestCase):
         self.assertEqual(settings.get("permissions", {}).get("allow", []), SETTINGS["permissions"]["allow"])
         codex = tomllib.loads((install.CODEX_DIR / "config.toml").read_text())
         self.assertNotIn("sandbox_workspace_write", codex)  # it had none before install
+        self.assertEqual(json.loads((install.CURSOR_DIR / "cli-config.json").read_text()), CURSOR_CLI)
 
     def test_page_switches_with_the_profile(self):
         from agent_memory import profiles, ui_server

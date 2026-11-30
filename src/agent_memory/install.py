@@ -40,12 +40,13 @@ HOOK_EVENTS = [
     ("Stop", "stop", 15),
     ("SessionEnd", "session-end", 3),
 ]  # Codex clamps SessionEnd to 3s
-# Cursor has no hook for the end of a chat here: it cannot run one while its window closes, and a chat can go
-# on days later with no new sessionStart, so its staging folder stays. Each turn's stop commits what it staged.
+# Cursor's command-line agent, when it is not interactive, runs sessionStart and sessionEnd and nothing between,
+# so the end of a chat has to commit too. Its IDE cannot run a hook while a window closes; there stop has done it.
 CURSOR_EVENTS = [
     ("sessionStart", "session-start", 15),
     ("beforeSubmitPrompt", "prompt", 10),
     ("stop", "stop", 15),
+    ("sessionEnd", "session-end", 15),
 ]
 
 
@@ -328,6 +329,28 @@ def _codex_access(plan, data_dirs, state):
     plan.edit(toml_path, toml)
 
 
+def _cursor_access(plan, data_dirs, state):
+    """Let Cursor's command-line agent write into every profile's folder, and no longer into one we added for a
+    folder now gone. Without this it refuses the write when nobody is there to ask, and asks every time when
+    somebody is. It has a config file only once it has run; Cursor's IDE has no such list, and asks."""
+    path = CURSOR_DIR / "cli-config.json"
+    text = plan.text(path)
+    if not text or not text.strip():
+        return
+    doc = json.loads(text)
+    state.setdefault("cursor.permissions.had_key", "permissions" in doc)
+    wanted = [f"Write({d}/**)" for d in data_dirs]
+    ours = set(state.get("cursor.permissions", []))
+    stale = ours - set(wanted)
+    perms = doc.setdefault("permissions", {})
+    allow = perms.setdefault("allow", [])
+    perms.setdefault("deny", [])  # the agent rejects permissions that have an allow list and no deny list
+    added = [r for r in wanted if r not in allow]
+    allow[:] = [r for r in allow if r not in stale] + added
+    state["cursor.permissions"] = sorted((ours - stale) | set(added))
+    plan.edit(path, _json_like(text, doc))
+
+
 def _codex_roots(state):
     """The writable roots install added; older installs recorded one, as codex.writable_root."""
     one = state.get("codex.writable_root")
@@ -365,7 +388,7 @@ def _codex_plan(plan, data_dirs, state):
     plan.edit(agents_md, _block(_read(agents_md), protocol))
 
 
-def _cursor_plan(plan, state):
+def _cursor_plan(plan, data_dirs, state):
     hooks_path = CURSOR_DIR / "hooks.json"
     text = _read(hooks_path)
     state.setdefault("cursor.hooks_file", text is not None)  # whether to leave the file behind on uninstall
@@ -378,6 +401,7 @@ def _cursor_plan(plan, state):
     plan.edit(hooks_path, _json_like(text, new))
     # Cursor has no file to hold the protocol, so the hooks give a digest that names this copy of the full text
     plan.edit(config.PROTOCOL_COPY, config.PROTOCOL.read_text("utf-8"))
+    _cursor_access(plan, data_dirs, state)
 
 
 # ---------------------------------------------------------------- commands
@@ -396,7 +420,7 @@ def _save_state(state):
 
 
 def refresh_access():
-    """After profiles change: let Claude Code and Codex reach every profile's folder, and only those we added.
+    """After profiles change: let the tools reach every profile's folder, and only those we added.
 
     Only the permission entries change, so the hooks stay as they are and Codex does not ask to trust them
     again. Does nothing before `mem install`. Returns the tools updated.
@@ -410,13 +434,14 @@ def refresh_access():
         _claude_access(plan, dirs, state)
     if state.get("codex") and CODEX_DIR.is_dir():
         _codex_access(plan, dirs, state)
+    if state.get("cursor") and CURSOR_DIR.is_dir():
+        _cursor_access(plan, dirs, state)
     changed = [p for p, (old, new) in plan.files.items() if old != new]
     if changed:
         plan.apply(config.CONFIG_DIR / "backups" / _dt.datetime.now().strftime("access-%Y%m%d-%H%M%S"))
         _save_state(state)
-    return [
-        name for name, d in (("Claude Code", CLAUDE_DIR), ("Codex", CODEX_DIR)) if any(d in p.parents for p in changed)
-    ]
+    tools = (("Claude Code", CLAUDE_DIR), ("Codex", CODEX_DIR), ("Cursor", CURSOR_DIR))
+    return [name for name, d in tools if any(d in p.parents for p in changed)]
 
 
 DATA_README = (
@@ -468,7 +493,7 @@ def install(dry_run=False, claude=True, codex=True, cursor=True):
     if codex and CODEX_DIR.is_dir():
         _codex_plan(plan, dirs, state)
     if cursor and CURSOR_DIR.is_dir():
-        _cursor_plan(plan, state)
+        _cursor_plan(plan, dirs, state)
     _path_plan(plan, state)
 
     plan.show()
@@ -490,8 +515,8 @@ def install(dry_run=False, claude=True, codex=True, cursor=True):
         print(f"Codex: open /hooks in Codex once and trust agent-memory's {len(HOOK_EVENTS)} hooks ({names}).")
     if state.get("cursor"):
         print(
-            "Cursor: chats have the memory from their next message. Cursor asks before an agent writes outside "
-            "the workspace, so expect that question when one saves a memory."
+            "Cursor: chats have the memory from their next message. Its IDE asks before an agent writes outside "
+            "the workspace, so expect that question when a chat saves a memory."
         )
 
 
@@ -579,6 +604,18 @@ def uninstall(dry_run=False):
                     doc.get("hooks", {}).pop(event, None)
             ours_alone = not doc.get("hooks") and not state.get("cursor.hooks_file", True)
             plan.edit(path, None if ours_alone else _json_like(text, doc))
+        path = CURSOR_DIR / "cli-config.json"
+        text = _read(path)
+        ours = set(state.get("cursor.permissions", []))
+        if text and text.strip() and ours:
+            doc = json.loads(text)
+            perms = doc.get("permissions")
+            if isinstance(perms, dict):
+                perms["allow"] = [r for r in perms.get("allow", []) if r not in ours]
+                had_key = state.get("cursor.permissions.had_key", True)
+                if not had_key and not perms["allow"] and not perms.get("deny"):
+                    del doc["permissions"]
+            plan.edit(path, _json_like(text, doc))
 
     if (state.get("claude") or state.get("cursor")) and config.PROTOCOL_COPY.exists():
         plan.edit(config.PROTOCOL_COPY, None)
@@ -667,6 +704,15 @@ def doctor_checks():
             check(
                 _read(config.PROTOCOL_COPY) == config.PROTOCOL.read_text("utf-8"),
                 "Cursor's PROTOCOL.md copy is current (else run `mem install`)",
+            )
+        cli = _read(CURSOR_DIR / "cli-config.json")
+        if cli and cli.strip() and data:  # its command-line agent has run here
+            from . import profiles
+
+            allow = json.loads(cli).get("permissions", {}).get("allow", [])
+            check(
+                all(f"Write({d}/**)" in allow for d in profiles.dirs()),
+                "Cursor's command-line agent may write memories (else run `mem install`)",
             )
     path = _login_path()
     if path is not None:
