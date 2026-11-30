@@ -303,7 +303,8 @@ def _access_note():
 
     tools = refresh_access()
     if tools:
-        print(f"updated {' and '.join(tools)} so agents can reach every profile's folder")
+        names = " and ".join([", ".join(tools[:-1]), tools[-1]] if len(tools) > 1 else tools)
+        print(f"updated {names} so agents can reach every profile's folder")
 
 
 SWITCH_NOTE = "they keep what they've already read; start a new session for a clean slate"
