@@ -13,6 +13,33 @@ SCOPES = ("global", "here")
 
 _B32 = "0123456789abcdefghjkmnpqrstvwxyz"
 
+# What git sets for the hooks, aliases and `rebase --exec` commands it runs (`git rev-parse --local-env-vars`).
+# With them set, `git -C <dir>` works on that git's own repository and not on <dir>.
+GIT_LOCAL_ENV = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+)
+
+
+def git_env(**more):
+    """The environment for a git we start: ours, less what would point it at another repository."""
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCAL_ENV}
+    env.update(more)
+    return env
+
 
 def now():
     return _dt.datetime.now().astimezone().replace(microsecond=0)

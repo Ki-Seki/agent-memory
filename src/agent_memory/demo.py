@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from . import config, frontmatter, gitsync, install, store
+from .util import git_env
 
 DEMO = Path(__file__).with_name("demo")
 # the demo's profiles, the active one first, named as profiles.new_name would; each one's memories are in demo/<id>
@@ -83,7 +84,7 @@ def make(dest, today=None, profile="work"):
 
     def commit(paths, when, message):
         gitsync.git(dest, "add", "-A", "--", *[str(p.relative_to(dest)) for p in paths])
-        dated = {**os.environ, "GIT_AUTHOR_DATE": when.isoformat(), "GIT_COMMITTER_DATE": when.isoformat()}
+        dated = git_env(GIT_AUTHOR_DATE=when.isoformat(), GIT_COMMITTER_DATE=when.isoformat())
         args = ["git", "-C", str(dest), "commit", "-q", "--no-verify", "--allow-empty", "-m", message]
         subprocess.run(args, capture_output=True, text=True, env=dated, check=True)
 
