@@ -5,12 +5,13 @@ import re
 import socket
 import subprocess
 
-_GIT_ENV = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+from .util import git_env
 
 
 def _git(cwd, *args):
     try:
-        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=3, env=_GIT_ENV)
+        env = git_env(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
+        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=3, env=env)
     except (OSError, subprocess.SubprocessError):
         return ""
     return r.stdout.strip() if r.returncode == 0 else ""

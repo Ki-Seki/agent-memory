@@ -25,7 +25,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from agent_memory import capture, cli, frontmatter, hooks, install, select, store  # noqa: E402
 from agent_memory.context import normalize_remote  # noqa: E402
-from agent_memory.util import HOME  # noqa: E402
+from agent_memory.util import GIT_LOCAL_ENV, HOME  # noqa: E402
+
+for name in GIT_LOCAL_ENV:  # run inside a git hook or `git rebase --exec`, the tests' own git calls must not
+    os.environ.pop(name, None)  # reach the repository that git is working on
 
 
 def run_hook(event, tool, payload):
@@ -217,6 +220,42 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual((old["retired_reason"], old["replaced_by"]), ("superseded", new["id"]))
         self.assertTrue(old["retired"])
         self.assertFalse(sdir2.exists())
+
+    def test_git_started_inside_git_works_on_the_data_repository(self):
+        # git sets GIT_DIR and its like for the hooks, aliases and `rebase --exec` commands it runs
+        decoy = Path(make_repo(ROOT / "decoy"))
+        (decoy / "file.txt").write_text("theirs\n")
+        look = ["git", "-C", str(decoy)]
+        subprocess.run([*look, "add", "-A"], check=True)
+        subprocess.run([*look, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "theirs"], check=True)
+
+        def theirs():
+            run = lambda *args: subprocess.run([*look, *args], capture_output=True, text=True).stdout  # noqa: E731
+            return run("rev-parse", "HEAD"), run("status", "--porcelain"), (decoy / ".git" / "config").read_text()
+
+        before = theirs()
+        inside_git = {
+            "GIT_DIR": str(decoy / ".git"),
+            "GIT_WORK_TREE": str(decoy),
+            "GIT_INDEX_FILE": str(decoy / ".git" / "index"),
+        }
+        payload = {"session_id": "s-git", "cwd": self.proj}
+        with mock.patch.dict(os.environ, inside_git):
+            text = json.loads(run_hook("session-start", "codex", payload))["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("remote=github.com/ki-seki/proj", text)  # the session's folder, not the decoy
+            (capture.session_dir(DATA, "codex", "s-git") / "from-a-hook.md").write_text(
+                "---\nname: from-a-hook\ntype: project\nscope: here\ndescription: staged inside a git hook\n---\nFact.\n",
+                "utf-8",
+            )
+            run_hook("session-end", "codex", payload)
+        self.assertEqual(theirs(), before)  # no commit, no staged file, no config written there
+        m = {m["name"]: m for m in store.load_all(DATA)}["from-a-hook"]
+        self.assertEqual(m["source"]["git_remote"], "github.com/ki-seki/proj")
+        subject = subprocess.run(["git", "-C", str(DATA), "log", "-1", "--format=%s"], capture_output=True, text=True)
+        self.assertIn("memory: +1", subject.stdout)
+
+        (DATA / "memories" / m["rel"]).unlink()  # the class shares DATA
+        subprocess.run(["git", "-C", str(DATA), "commit", "-qam", "test: drop from-a-hook"], check=True)
 
     def test_hook_never_raises(self):
         with mock.patch("agent_memory.hooks.session_start", side_effect=RuntimeError("boom")):
@@ -1731,6 +1770,26 @@ class InstallTest(unittest.TestCase):
             install.uninstall()
         self.assertFalse(config.PROTOCOL_COPY.exists())
         self.assertEqual((install.CURSOR_DIR / "hooks.json").read_text(), CURSOR_HOOKS)
+
+    def test_the_preview_of_a_one_line_file_can_be_read(self):
+        def shown(path, new):
+            plan = install.Plan()
+            plan.edit(path, new)
+            with mock.patch("sys.stdout", io.StringIO()) as out:
+                plan.show()
+            return out.getvalue()
+
+        hooks = ROOT / "one-line.json"  # as another tool writes it: one line, no newline at its end
+        hooks.write_text('{"version":1,"hooks":{"stop":[{"command":"theirs"}]}}')
+        text = shown(hooks, '{"version":1,"hooks":{"stop":[{"command":"theirs"},{"command":"ours"}]}}')
+        self.assertIn("(shown indented; the file stays on one line)", text)
+        self.assertIn('+        "command": "ours"\n', text)
+        self.assertIn('     "stop": [\n', text)  # with enough around it to tell which hook it is
+        self.assertEqual(hooks.read_text(), '{"version":1,"hooks":{"stop":[{"command":"theirs"}]}}')
+
+        note = ROOT / "no-newline.txt"  # any other file whose last line has no newline: a line for each side
+        note.write_text("old")
+        self.assertIn("-old\n+new\n", shown(note, "new"))
 
     def test_a_json_file_keeps_its_layout(self):
         doc = {"version": 1, "hooks": {"stop": [{"command": "x"}]}}

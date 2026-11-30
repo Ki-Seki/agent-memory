@@ -8,9 +8,8 @@ import time
 from pathlib import Path
 
 from .config import mem_command
-from .util import log
+from .util import git_env, log
 
-_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
 # what a remote may look like: a URL, scp-style user@host:path, or a folder; never something git reads as an option
 REMOTE_URL = re.compile(r"^(?:(?:https?|ssh|git|file)://\S+|[\w.-]+@[\w.-]+:\S+|[~/]\S*)$")
 BAD_REMOTE = "That does not look like a git remote: use https://…, git@host:owner/repo.git, or a folder."
@@ -48,7 +47,11 @@ class Lock:
 
 def git(data_dir, *args, timeout=30):
     return subprocess.run(
-        ["git", "-C", str(data_dir), *args], capture_output=True, text=True, timeout=timeout, env=_ENV
+        ["git", "-C", str(data_dir), *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=git_env(GIT_TERMINAL_PROMPT="0"),
     )
 
 
