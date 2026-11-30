@@ -254,7 +254,7 @@ def cmd_init(args):
 def cmd_install(args):
     from .install import install
 
-    install(dry_run=args.dry_run, claude=not args.no_claude, codex=not args.no_codex)
+    install(dry_run=args.dry_run, claude=not args.no_claude, codex=not args.no_codex, cursor=not args.no_cursor)
 
 
 def cmd_uninstall(args):
@@ -352,7 +352,7 @@ def cmd_hook(args):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="mem", description="Shared memory for Claude Code and Codex")
+    p = argparse.ArgumentParser(prog="mem", description="Shared memory for Claude Code, Codex and Cursor")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def scoped(sp):
@@ -435,10 +435,11 @@ def main(argv=None):
     sp.add_argument("data_dir")
     sp.set_defaults(fn=cmd_init)
 
-    sp = sub.add_parser("install", help="wire hooks into Claude Code and Codex")
+    sp = sub.add_parser("install", help="wire hooks into Claude Code, Codex and Cursor")
     sp.add_argument("--dry-run", action="store_true")
     sp.add_argument("--no-claude", action="store_true")
     sp.add_argument("--no-codex", action="store_true")
+    sp.add_argument("--no-cursor", action="store_true")
     sp.set_defaults(fn=cmd_install)
 
     sp = sub.add_parser("uninstall", help="remove everything install added")
@@ -471,7 +472,7 @@ def main(argv=None):
 
     sp = sub.add_parser("hook", help=argparse.SUPPRESS)
     sp.add_argument("event")  # any name: an event from a newer install is logged and ignored, never refused
-    sp.add_argument("--tool", required=True, choices=["claude-code", "codex"])
+    sp.add_argument("--tool", required=True, choices=["claude-code", "codex", "cursor"])
     sp.set_defaults(fn=cmd_hook)
 
     args = p.parse_args(argv)

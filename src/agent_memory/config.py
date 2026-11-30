@@ -11,7 +11,8 @@ CODE_DIR = PACKAGE_DIR
 
 CONFIG_DIR = Path(os.environ.get("AGENT_MEMORY_CONFIG_DIR", "~/.config/agent-memory")).expanduser()
 CONFIG_FILE = CONFIG_DIR / "config.json"
-PROTOCOL_COPY = CONFIG_DIR / "PROTOCOL.md"  # what Claude Code imports; `mem install` refreshes it
+# The copy Claude Code imports and Cursor's digest names; `mem install` refreshes it.
+PROTOCOL_COPY = CONFIG_DIR / "PROTOCOL.md"
 
 
 def _python():

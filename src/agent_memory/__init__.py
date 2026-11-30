@@ -1,1 +1,1 @@
-"""Shared, git-backed memory for Claude Code and Codex."""
+"""Shared, git-backed memory for Claude Code, Codex and Cursor."""

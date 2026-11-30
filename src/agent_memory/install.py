@@ -1,7 +1,7 @@
-"""Wiring agent-memory into Claude Code and Codex, and taking it out again.
+"""Wiring agent-memory into Claude Code, Codex and Cursor, and taking it out again.
 
 Every change is recorded in install-state.json so that uninstall reverts
-exactly what install added, without rewriting files wholesale: both tools
+exactly what install added, without rewriting files wholesale: the tools
 keep writing their own state into these files while we are installed.
 """
 
@@ -27,6 +27,7 @@ MISSING = "__missing__"
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", HOME / ".claude"))
 CODEX_DIR = Path(os.environ.get("CODEX_HOME", HOME / ".codex"))
+CURSOR_DIR = Path(os.environ.get("CURSOR_CONFIG_DIR", HOME / ".cursor"))
 LOCAL_BIN = HOME / ".local" / "bin" / "mem"
 
 SH_BEGIN = "# >>> agent-memory >>>"
@@ -39,6 +40,13 @@ HOOK_EVENTS = [
     ("Stop", "stop", 15),
     ("SessionEnd", "session-end", 3),
 ]  # Codex clamps SessionEnd to 3s
+# Cursor has no hook for the end of a chat here: it cannot run one while its window closes, and a chat can go
+# on days later with no new sessionStart, so its staging folder stays. Each turn's stop commits what it staged.
+CURSOR_EVENTS = [
+    ("sessionStart", "session-start", 15),
+    ("beforeSubmitPrompt", "prompt", 10),
+    ("stop", "stop", 15),
+]
 
 
 # ---------------------------------------------------------------- helpers
@@ -46,16 +54,32 @@ HOOK_EVENTS = [
 
 def hook_command(event, tool):
     command = " ".join(shlex.quote(a) for a in config.mem_command()) + f" hook {event} --tool {tool}"
-    # a mem from before this event exits 2 on it, and exit 2 from UserPromptSubmit blocks the prompt
-    return command + " || true" if event == "prompt" else command
+    # A mem from before this event, or from before it knew Cursor, exits 2 on it. Exit 2 from UserPromptSubmit
+    # blocks the prompt, and Cursor takes exit 2 from any hook as a refusal.
+    return command + " || true" if event == "prompt" or tool == "cursor" else command
+
+
+def _ours(handler):
+    command = handler.get("command", "") if isinstance(handler, dict) else ""
+    return ("agent-memory" in command or "agent_memory" in command) and " hook " in command
 
 
 def _is_ours(group):
-    return any(
-        ("agent-memory" in h.get("command", "") or "agent_memory" in h.get("command", ""))
-        and " hook " in h.get("command", "")
-        for h in group.get("hooks", [])
-    )
+    """A Claude Code or Codex hook group of ours; Cursor lists handlers with no group around them."""
+    return any(_ours(h) for h in group.get("hooks", []))
+
+
+def _json_like(text, doc):
+    """`doc` as JSON laid out like `text`, the file it was read from, so a file another tool keeps is not
+    reformatted: one line stays one line, and an indent stays as it is."""
+    if not text or not text.strip():
+        return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    end = "\n" if text.endswith("\n") else ""
+    if "\n" not in text.strip():
+        compact = '": ' not in text
+        return json.dumps(doc, ensure_ascii=False, separators=(",", ":") if compact else None) + end
+    indent = re.search(r"\n([ \t]+)\S", text)
+    return json.dumps(doc, indent=indent.group(1) if indent else 2, ensure_ascii=False) + end
 
 
 def _home_rel(path):
@@ -341,6 +365,21 @@ def _codex_plan(plan, data_dirs, state):
     plan.edit(agents_md, _block(_read(agents_md), protocol))
 
 
+def _cursor_plan(plan, state):
+    hooks_path = CURSOR_DIR / "hooks.json"
+    text = _read(hooks_path)
+    state.setdefault("cursor.hooks_file", text is not None)  # whether to leave the file behind on uninstall
+    new = json.loads(text) if text and text.strip() else {"version": 1}
+    hooks = new.setdefault("hooks", {})
+    for event, name, timeout in CURSOR_EVENTS:
+        handlers = [h for h in hooks.get(event, []) if not _ours(h)]
+        handlers.append({"command": hook_command(name, "cursor"), "timeout": timeout})
+        hooks[event] = handlers
+    plan.edit(hooks_path, _json_like(text, new))
+    # Cursor has no file to hold the protocol, so the hooks give a digest that names this copy of the full text
+    plan.edit(config.PROTOCOL_COPY, config.PROTOCOL.read_text("utf-8"))
+
+
 # ---------------------------------------------------------------- commands
 
 
@@ -382,9 +421,9 @@ def refresh_access():
 
 DATA_README = (
     "# agent-memory data\n\n"
-    "One Markdown file per memory under `memories/YYYY/MM/`, written by Claude Code and\n"
-    "Codex through the agent-memory hooks. Edit or delete files freely; every change is\n"
-    "a git commit.\n"
+    "One Markdown file per memory under `memories/YYYY/MM/`, written by Claude Code, Codex\n"
+    "and Cursor through the agent-memory hooks. Edit or delete files freely; every change\n"
+    "is a git commit.\n"
 )
 
 
@@ -415,7 +454,7 @@ def init_data(data_dir):
     print(f"data repository ready at {data_dir}; config written to {config.CONFIG_FILE}")
 
 
-def install(dry_run=False, claude=True, codex=True):
+def install(dry_run=False, claude=True, codex=True, cursor=True):
     data_dir = config.data_dir()
     if not data_dir or not (data_dir / ".git").exists():
         sys.exit("run `mem init <data-dir>` first")
@@ -428,6 +467,8 @@ def install(dry_run=False, claude=True, codex=True):
         _claude_plan(plan, dirs, state)
     if codex and CODEX_DIR.is_dir():
         _codex_plan(plan, dirs, state)
+    if cursor and CURSOR_DIR.is_dir():
+        _cursor_plan(plan, state)
     _path_plan(plan, state)
 
     plan.show()
@@ -441,11 +482,17 @@ def install(dry_run=False, claude=True, codex=True):
     state["installed_at"] = stamp
     state["claude"] = state.get("claude") or (claude and CLAUDE_DIR.is_dir())
     state["codex"] = state.get("codex") or (codex and CODEX_DIR.is_dir())
+    state["cursor"] = state.get("cursor") or (cursor and CURSOR_DIR.is_dir())
     _save_state(state)
     print(f"installed; backups in {config.CONFIG_DIR / 'backups' / stamp}")
     if state.get("codex"):
         names = ", ".join(event for event, _, _ in HOOK_EVENTS)
         print(f"Codex: open /hooks in Codex once and trust agent-memory's {len(HOOK_EVENTS)} hooks ({names}).")
+    if state.get("cursor"):
+        print(
+            "Cursor: chats have the memory from their next message. Cursor asks before an agent writes outside "
+            "the workspace, so expect that question when one saves a memory."
+        )
 
 
 def uninstall(dry_run=False):
@@ -482,8 +529,6 @@ def uninstall(dry_run=False):
         if text is not None:
             out = _unblock(text)
             plan.edit(md, out if out else None)
-        if config.PROTOCOL_COPY.exists():
-            plan.edit(config.PROTOCOL_COPY, None)
 
     if state.get("codex"):
         path = CODEX_DIR / "hooks.json"
@@ -520,6 +565,23 @@ def uninstall(dry_run=False):
         text = _read(md)
         if text is not None:
             plan.edit(md, _unblock(text))  # keep the file: it existed (empty) before
+
+    if state.get("cursor"):
+        path = CURSOR_DIR / "hooks.json"
+        text = _read(path)
+        if text and text.strip():
+            doc = json.loads(text)
+            for event, _, _ in CURSOR_EVENTS:
+                handlers = [h for h in doc.get("hooks", {}).get(event, []) if not _ours(h)]
+                if handlers:
+                    doc["hooks"][event] = handlers
+                else:
+                    doc.get("hooks", {}).pop(event, None)
+            ours_alone = not doc.get("hooks") and not state.get("cursor.hooks_file", True)
+            plan.edit(path, None if ours_alone else _json_like(text, doc))
+
+    if (state.get("claude") or state.get("cursor")) and config.PROTOCOL_COPY.exists():
+        plan.edit(config.PROTOCOL_COPY, None)
 
     rc = state.get("shell_rc")
     if rc:
@@ -597,6 +659,15 @@ def doctor_checks():
             config.PROTOCOL.read_text("utf-8").rstrip() in (_read(CODEX_DIR / "AGENTS.md") or ""),
             "Codex AGENTS.md has the current protocol (else run `mem install`)",
         )
+    if state.get("cursor"):
+        doc = json.loads(_read(CURSOR_DIR / "hooks.json") or "{}")
+        for event, _, _ in CURSOR_EVENTS:
+            check(any(_ours(h) for h in doc.get("hooks", {}).get(event, [])), f"Cursor {event} hook")
+        if not state.get("claude"):  # the same copy, checked above when Claude Code has it too
+            check(
+                _read(config.PROTOCOL_COPY) == config.PROTOCOL.read_text("utf-8"),
+                "Cursor's PROTOCOL.md copy is current (else run `mem install`)",
+            )
     path = _login_path()
     if path is not None:
         check(

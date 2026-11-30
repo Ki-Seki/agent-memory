@@ -89,16 +89,17 @@ function chart(id, buckets, series, colors, labels, empty) {
 const TYPE_COLORS = { feedback: "var(--t-feedback)", reference: "var(--t-reference)", project: "var(--t-project)", user: "var(--t-user)" };
 // who made a change, from its commit's Tool trailer: you in this page (ui) or with `mem add` (cli); `manual`
 // marks staged memories committed without their session, so like a missing trailer it says nothing of who
-const WHO = ["claude", "codex", "you", "other"];
-const WHO_LABELS = { claude: "Claude Code", codex: "Codex", you: "You (this page or mem add)", other: "Not recorded" };
+const WHO = ["claude", "codex", "cursor", "you", "other"];
+const WHO_LABELS = { claude: "Claude Code", codex: "Codex", cursor: "Cursor", you: "You (this page or mem add)", other: "Not recorded" };
 const TOOL_COLORS = {
-  claude: "color-mix(in srgb, var(--ink) 80%, transparent)",
-  codex: "color-mix(in srgb, var(--ink) 55%, transparent)",
-  you: "color-mix(in srgb, var(--ink) 32%, transparent)",
+  claude: "color-mix(in srgb, var(--ink) 84%, transparent)",
+  codex: "color-mix(in srgb, var(--ink) 62%, transparent)",
+  cursor: "color-mix(in srgb, var(--ink) 44%, transparent)",
+  you: "color-mix(in srgb, var(--ink) 28%, transparent)",
   other: "color-mix(in srgb, var(--ink) 14%, transparent)",
 };
-const TOOL_NAMES = new Map([["claude-code", "Claude Code"], ["codex", "Codex"], ["ui", "You, in this page"], ["cli", "You, with mem add"]]);
-const WHO_BY_TOOL = new Map([["claude-code", "claude"], ["codex", "codex"], ["ui", "you"], ["cli", "you"]]);
+const TOOL_NAMES = new Map([["claude-code", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["ui", "You, in this page"], ["cli", "You, with mem add"]]);
+const WHO_BY_TOOL = new Map([["claude-code", "claude"], ["codex", "codex"], ["cursor", "cursor"], ["ui", "you"], ["cli", "you"]]);
 const who = (tool) => WHO_BY_TOOL.get(tool) ?? "other";
 
 const bars = (items, act) => {
@@ -123,7 +124,7 @@ export function insightsPage() {
   const tools = [...new Set(M.map((m) => m.tool).filter(Boolean))].map((t) => ({ label: toolName(t), key: t, n: M.filter((m) => m.tool === t).length })).sort((a, b) => b.n - a.n);
   const pairs = duplicatePairs();
   const preview = app.insights.preview;
-  const stats = [["Memories", M.length, "in the data repository", null], ["Added this week", thisWeek, "by Claude Code, Codex or you", null], ["Need tidying", tidy.length, tidy.length ? "differ from PROTOCOL.md" : "all follow the format", "tidy"], ["Unchanged 60+ days", old.length, "worth a second look", "stale"]];
+  const stats = [["Memories", M.length, "in the data repository", null], ["Added this week", thisWeek, "by your agents or you", null], ["Need tidying", tidy.length, tidy.length ? "differ from PROTOCOL.md" : "all follow the format", "tidy"], ["Unchanged 60+ days", old.length, "worth a second look", "stale"]];
 
   return html`<div class="insights">
     <div class="stats">${stats.map(([k, v, s, f]) => html`<div class="stat"><div class="stat-k">${k}</div><div class="stat-v">${v}</div>

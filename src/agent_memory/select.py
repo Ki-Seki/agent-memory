@@ -5,7 +5,7 @@ from .util import is_under, parse_time, specific
 
 TYPE_ORDER = {"user": 0, "feedback": 1, "reference": 2, "project": 3}
 
-# Claude Code caps injected hook context at 10,000 characters.
+# Claude Code and Cursor cap injected hook context at 10,000 characters.
 DEFAULT_BUDGET = 9000
 GLOBAL_SHARE = 0.5
 
