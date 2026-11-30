@@ -40,12 +40,13 @@ HOOK_EVENTS = [
     ("Stop", "stop", 15),
     ("SessionEnd", "session-end", 3),
 ]  # Codex clamps SessionEnd to 3s
-# Cursor has no hook for the end of a chat here: it cannot run one while its window closes, and a chat can go
-# on days later with no new sessionStart, so its staging folder stays. Each turn's stop commits what it staged.
+# Cursor's command-line agent, when it is not interactive, runs sessionStart and sessionEnd and nothing between,
+# so the end of a chat has to commit too. Its IDE cannot run a hook while a window closes; there stop has done it.
 CURSOR_EVENTS = [
     ("sessionStart", "session-start", 15),
     ("beforeSubmitPrompt", "prompt", 10),
     ("stop", "stop", 15),
+    ("sessionEnd", "session-end", 15),
 ]
 
 

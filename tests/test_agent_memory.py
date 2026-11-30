@@ -423,6 +423,27 @@ class CursorTest(unittest.TestCase):
             self.assertEqual(cli.main(["hook", "prompt", "--tool", "cursor"]), 0)  # the command Cursor runs
         self.assertEqual(out.getvalue(), "")
 
+    def test_the_end_of_a_chat_commits_what_it_staged(self):
+        # Cursor's command-line agent, run with -p, fires sessionStart and sessionEnd and no stop between them
+        chat = cursor_payload("c-cli", "sessionStart", [self.proj], model="auto-smart")
+        run_hook("session-start", "cursor", chat)
+        sdir = capture.session_dir(self.data, "cursor", "c-cli")
+        self.fact(sdir, "written-in-a-run")
+        end = {**chat, "hook_event_name": "sessionEnd", "reason": "completed", "transcript_path": "/t/c-cli.jsonl"}
+        run_hook("session-end", "cursor", end)
+        src = store.load_all(self.data)[0]["source"]
+        self.assertEqual((src["tool"], src["session_id"], src["model"]), ("cursor", "c-cli", "auto-smart"))
+        self.assertEqual((src["cwd"], src["transcript"]), (self.proj, "/t/c-cli.jsonl"))
+        self.assertFalse(sdir.exists())  # nothing left in it
+
+        # the same chat continued: no new sessionStart, and the agent writes into the folder its index named
+        sdir.mkdir()
+        self.fact(sdir, "written-after-continuing", scope="global")
+        run_hook("session-end", "cursor", {**end, "model": "unknown"})  # what the IDE sends as the model there
+        src = {m["name"]: m for m in store.load_all(self.data)}["written-after-continuing"]["source"]
+        self.assertEqual((src["tool"], src["session_id"], src["cwd"]), ("cursor", "c-cli", self.proj))
+        self.assertNotIn("model", src)
+
     def test_claude_codes_hooks_give_no_index_when_cursor_runs_them(self):
         # Cursor also loads the hooks in Claude Code's settings and runs them with its own payload
         chat = cursor_payload("c1", "sessionStart", [self.proj])
@@ -1596,11 +1617,11 @@ class InstallTest(unittest.TestCase):
             raw = mid[str(install.CURSOR_DIR / "hooks.json")]
             self.assertNotIn("\n", raw)  # still one line: the file is another tool's too
             cursor = json.loads(raw)["hooks"]
-            # no hook for the end of a chat: Cursor cannot run one while its window closes
-            self.assertEqual(list(cursor), ["sessionStart", "preToolUse", "beforeSubmitPrompt", "stop"])
+            self.assertEqual(list(cursor), ["sessionStart", "preToolUse", "beforeSubmitPrompt", "stop", "sessionEnd"])
             self.assertEqual(cursor["preToolUse"], [{"command": "otter preToolUse"}])
             self.assertEqual(cursor["sessionStart"][0], {"command": "otter sessionStart 2>/dev/null || true"})
-            for event, name in (("sessionStart", "session-start"), ("beforeSubmitPrompt", "prompt"), ("stop", "stop")):
+            events = {"sessionStart": "session-start", "beforeSubmitPrompt": "prompt", "stop": "stop"}
+            for event, name in {**events, "sessionEnd": "session-end"}.items():
                 hook = cursor[event][-1]["command"]  # `|| true`: Cursor takes exit 2 from a hook as a refusal
                 self.assertTrue(hook.endswith(f" -m agent_memory hook {name} --tool cursor || true"), hook)
             with mock.patch("sys.stdin", io.StringIO("{}")):  # an event from a newer install is not refused
@@ -1652,9 +1673,10 @@ class InstallTest(unittest.TestCase):
 
             install.install()
             doc = json.loads(hooks_file.read_text())
-            self.assertEqual((doc["version"], list(doc["hooks"])), (1, ["sessionStart", "beforeSubmitPrompt", "stop"]))
+            events = ["sessionStart", "beforeSubmitPrompt", "stop", "sessionEnd"]
+            self.assertEqual((doc["version"], list(doc["hooks"])), (1, events))
             self.assertIn("Cursor: chats have the memory from their next message.", said.getvalue())
-            hooks = ["Cursor sessionStart hook", "Cursor beforeSubmitPrompt hook", "Cursor stop hook"]
+            hooks = [f"Cursor {event} hook" for event in events]
             self.assertEqual(cursor_checks(), dict.fromkeys(hooks, True))
 
             del doc["hooks"]["stop"]  # something rewrote the file without our hook
