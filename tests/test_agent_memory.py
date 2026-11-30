@@ -445,8 +445,44 @@ class CursorTest(unittest.TestCase):
         self.assertIn("more: `mem list --global`", text)
         self.assertIn("more: `mem list --here`", text)
 
-    def test_a_chat_with_no_index_gets_one_with_its_next_message(self):
-        # Cursor runs sessionStart once, for a new chat: one from before `mem install` never had it
+    def test_the_ide_gives_a_chat_its_index_with_its_first_message(self):
+        # Cursor's IDE makes a chat when its first message is sent, and builds the request while sessionStart
+        # is still running: what that hook returns never reaches the model. beforeSubmitPrompt it waits for.
+        ide = {"composer_mode": "agent", "model_id": "some-model", "model_params": []}
+        start = cursor_payload("c-ide", "sessionStart", [self.proj], **ide)
+        first = cursor_payload("c-ide", "beforeSubmitPrompt", [self.proj], **ide, prompt="can you see the memory?")
+        sdir = capture.session_dir(self.data, "cursor", "c-ide")
+
+        self.assertEqual(run_hook("session-start", "cursor", start), "")  # nothing to send too late
+        self.assertFalse(sdir.exists())  # and no folder for a chat that may never get a message
+        out = json.loads(run_hook("prompt", "cursor", first))
+        self.assertEqual(list(out), ["continue", "additional_context"])
+        self.assertIs(out["continue"], True)  # the message itself goes through
+        text = out["additional_context"]
+        self.assertTrue(text.startswith("# Shared memory\n"))
+        self.assertIn(f"staging (write new memories here): {sdir}\n", text)
+        self.assertIn(f"location: cwd={self.proj}, remote=github.com/ki-seki/proj", text)
+        self.assertLess(len(text), 10000)
+        self.assertEqual(run_hook("prompt", "cursor", first), "")  # once
+        self.assertNotIn("example.com", (sdir / capture.SESSION_FILE).read_text())
+
+        self.fact(sdir, "said-in-the-ide")
+        run_hook("stop", "cursor", cursor_payload("c-ide", "stop", [self.proj], **ide, status="completed"))
+        src = store.load_all(self.data)[0]["source"]
+        self.assertEqual((src["tool"], src["session_id"], src["cwd"]), ("cursor", "c-ide", self.proj))
+
+        # in whatever order the two hooks finish: the first message brings the index all the same
+        other = {**first, "conversation_id": "c-race", "session_id": "c-race"}
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(other))), mock.patch("sys.stdout", io.StringIO()) as out:
+            self.assertEqual(cli.main(["hook", "prompt", "--tool", "cursor"]), 0)  # the command Cursor runs
+        self.assertIn("# Shared memory index", out.getvalue())
+        self.assertEqual(
+            run_hook("session-start", "cursor", {**start, "conversation_id": "c-race", "session_id": "c-race"}), ""
+        )
+        self.assertEqual(run_hook("prompt", "cursor", other), "")
+
+    def test_a_first_message_brings_the_index_whatever_session_start_did(self):
+        # a chat from before `mem install`, or one that went on after its staging folder was cleaned up
         chat = cursor_payload("c-old", "beforeSubmitPrompt", [self.proj], prompt="go on")
         text = cursor_context(run_hook("prompt", "cursor", chat))
         self.assertTrue(text.startswith("# Shared memory\n"))
@@ -455,12 +491,13 @@ class CursorTest(unittest.TestCase):
         # the other tools give the index when a session starts or resumes, so their prompt hook stays silent
         self.assertEqual(run_hook("prompt", "claude-code", {"session_id": "s-old", "cwd": self.proj}), "")
 
+        # a client that sends no composer_mode, as Cursor's command-line agent: sessionStart gives the index,
+        # and a prompt hook, should that client run one, gives it once more rather than trust that it arrived
         new = cursor_payload("c-new", "sessionStart", [self.proj])
-        run_hook("session-start", "cursor", new)
-        self.assertEqual(run_hook("prompt", "cursor", {**new, "hook_event_name": "beforeSubmitPrompt"}), "")
-        with mock.patch("sys.stdin", io.StringIO(json.dumps(new))), mock.patch("sys.stdout", io.StringIO()) as out:
-            self.assertEqual(cli.main(["hook", "prompt", "--tool", "cursor"]), 0)  # the command Cursor runs
-        self.assertEqual(out.getvalue(), "")
+        self.assertIn("# Shared memory index", cursor_context(run_hook("session-start", "cursor", new)))
+        again = {**new, "hook_event_name": "beforeSubmitPrompt"}
+        self.assertIn("# Shared memory index", cursor_context(run_hook("prompt", "cursor", again)))
+        self.assertEqual(run_hook("prompt", "cursor", again), "")
 
     def test_the_end_of_a_chat_commits_what_it_staged(self):
         # Cursor's command-line agent, run with -p, fires sessionStart and sessionEnd and no stop between them
@@ -1988,8 +2025,10 @@ class ProfilesTest(unittest.TestCase):
         pid, _ = profiles.add(self.work)
         found = profiles.listing()[0]
         work, personal = found[pid]["name"], found["default"]["name"]
-        chat = cursor_payload("c-run", "beforeSubmitPrompt", [str(self.root)], prompt="go on")
-        self.assertIn(f"profile: {work} ", cursor_context(run_hook("session-start", "cursor", chat)))
+        chat = cursor_payload("c-run", "beforeSubmitPrompt", [str(self.root)], prompt="go on", composer_mode="agent")
+        text = cursor_context(run_hook("prompt", "cursor", chat))  # its first message: the index, and no notice
+        self.assertTrue(text.startswith("# Shared memory\n"))
+        self.assertIn(f"profile: {work} ", text)
         self.assertEqual(run_hook("prompt", "cursor", chat), "")
 
         profiles.use("default")  # the user switches while the chat is open
@@ -1998,6 +2037,12 @@ class ProfilesTest(unittest.TestCase):
         self.assertIn(f"profile: {personal} ", text)
         self.assertIn(str(capture.session_dir(self.personal, "cursor", "c-run")), text)
         self.assertEqual(run_hook("prompt", "cursor", chat), "")  # said once
+
+        profiles.use(pid)  # and back: the work index again, though this chat had it with its first message
+        text = cursor_context(run_hook("prompt", "cursor", chat))
+        self.assertTrue(text.startswith(hooks.SWITCHED + "# Shared memory\n"))
+        self.assertIn(f"profile: {work} ", text)
+        self.assertEqual(run_hook("prompt", "cursor", chat), "")
 
     def test_init_points_the_active_profile(self):
         from agent_memory import config, profiles
