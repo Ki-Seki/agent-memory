@@ -1718,6 +1718,26 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(config.PROTOCOL_COPY.exists())
         self.assertEqual((install.CURSOR_DIR / "hooks.json").read_text(), CURSOR_HOOKS)
 
+    def test_the_preview_of_a_one_line_file_can_be_read(self):
+        def shown(path, new):
+            plan = install.Plan()
+            plan.edit(path, new)
+            with mock.patch("sys.stdout", io.StringIO()) as out:
+                plan.show()
+            return out.getvalue()
+
+        hooks = ROOT / "one-line.json"  # as another tool writes it: one line, no newline at its end
+        hooks.write_text('{"version":1,"hooks":{"stop":[{"command":"theirs"}]}}')
+        text = shown(hooks, '{"version":1,"hooks":{"stop":[{"command":"theirs"},{"command":"ours"}]}}')
+        self.assertIn("(shown indented; the file stays on one line)", text)
+        self.assertIn('+        "command": "ours"\n', text)
+        self.assertIn('     "stop": [\n', text)  # with enough around it to tell which hook it is
+        self.assertEqual(hooks.read_text(), '{"version":1,"hooks":{"stop":[{"command":"theirs"}]}}')
+
+        note = ROOT / "no-newline.txt"  # any other file whose last line has no newline: a line for each side
+        note.write_text("old")
+        self.assertIn("-old\n+new\n", shown(note, "new"))
+
     def test_a_json_file_keeps_its_layout(self):
         doc = {"version": 1, "hooks": {"stop": [{"command": "x"}]}}
         for text in (

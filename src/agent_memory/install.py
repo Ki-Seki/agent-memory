@@ -205,6 +205,17 @@ def _path_plan(plan, state):
     state["shell_rc"] = str(rc)
 
 
+def _one_line_json(text):
+    """What a JSON file kept on a single line holds; None for any other text."""
+    if not text or "\n" in text.strip():
+        return None
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return None
+    return doc if isinstance(doc, (dict, list)) else None
+
+
 # ---------------------------------------------------------------- planning
 
 
@@ -227,11 +238,18 @@ class Plan:
         for path, (old, new) in self.files.items():
             if old == new:
                 continue
+            label = "(new file)" if old is None else "(delete)" if new is None else ""
+            context = 1
+            docs = _one_line_json(old), _one_line_json(new)
+            if None not in docs:
+                # as it is, the diff would be two lines of a thousand characters, one of them the whole file
+                old, new = (json.dumps(doc, indent=2, ensure_ascii=False) + "\n" for doc in docs)
+                label, context = "(shown indented; the file stays on one line)", 3
             a = (old or "").splitlines(keepends=True)
             b = (new or "").splitlines(keepends=True)
-            label = "(new file)" if old is None else "(delete)" if new is None else ""
             print(f"=== {path} {label}")
-            sys.stdout.writelines(difflib.unified_diff(a, b, "before", "after", n=1))
+            for line in difflib.unified_diff(a, b, "before", "after", n=context):
+                sys.stdout.write(line if line.endswith("\n") else line + "\n")  # a last line with no newline
             print()
 
     def apply(self, backup_dir):
