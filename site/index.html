@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agent-memory · one memory for Claude Code and Codex</title>
-<meta name="description" content="agent-memory keeps what your coding agents learn as plain Markdown files in a git repository you own, shared by Claude Code and Codex.">
+<title>agent-memory · one memory for Claude Code, Codex and Cursor</title>
+<meta name="description" content="agent-memory keeps what your coding agents learn as plain Markdown files in a git repository you own, shared by Claude Code, Codex and Cursor.">
 <meta property="og:title" content="agent-memory">
-<meta property="og:description" content="One memory for Claude Code and Codex, kept as plain Markdown in a git repository you own.">
+<meta property="og:description" content="One memory for Claude Code, Codex and Cursor, kept as plain Markdown in a git repository you own.">
 <meta property="og:image" content="assets/shots/memories-light.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%235b5bd6'/%3E%3Cpath d='M6.5 17v-5.75a2.75 2.75 0 0 1 5.5 0V17M12 11.25a2.75 2.75 0 0 1 5.5 0V14' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='17.5' cy='17.2' r='1.6' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/site.css">
@@ -31,8 +31,8 @@
 <main>
   <section class="hero">
     <div class="wrap">
-      <span class="pill"><b>Open source</b>For Claude Code and Codex</span>
-      <h1>One memory for Claude Code and Codex</h1>
+      <span class="pill"><b>Open source</b>For Claude Code, Codex and Cursor</span>
+      <h1>One memory for Claude&nbsp;Code, Codex and Cursor</h1>
       <p class="lede">agent-memory keeps what your agents learn as plain Markdown files in a git repository you own. Each session starts with what matters where it runs; each turn ends with a commit.</p>
       <div class="ctas">
         <a class="btn primary" href="demo/">Try the live demo <svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
@@ -53,16 +53,17 @@
     <div class="wrap">
       <div class="kicker">How it works</div>
       <h2>Two hooks and a folder of Markdown</h2>
-      <p class="sub"><code>mem install</code> wires the same hooks into both tools. Nothing runs in the background, and git does the syncing.</p>
+      <p class="sub"><code>mem install</code> wires the hooks into each tool. Nothing runs in the background, and git does the syncing.</p>
       <div class="steps">
         <div class="step"><h3>Session start</h3><p>A hook works out where the session runs and injects an index of the memories that apply: everything global, plus what was learned in this folder or repository.</p></div>
         <div class="step"><h3>While you work</h3><p>The agent saves what is worth keeping as one Markdown file per memory, following the rules in PROTOCOL.md: who you are, how you want work done, facts about a project, where to find things.</p></div>
-        <div class="step"><h3>Turn end</h3><p>A hook stamps each new memory with where it came from and commits it, then pushes if there is a remote. The next session, in either tool and on any machine that pulls, sees it.</p></div>
+        <div class="step"><h3>Turn end</h3><p>A hook stamps each new memory with where it came from and commits it, then pushes if there is a remote. The next session, in any tool and on any machine that pulls, sees it.</p></div>
       </div>
-      <figure class="loop" aria-label="Claude Code and Codex read an index from your git data repository at session start and commit new memories to it at the end of each turn; an optional private remote keeps your other machines in sync">
+      <figure class="loop" aria-label="Claude Code, Codex and Cursor read an index from your git data repository at session start and commit new memories to it at the end of each turn; an optional private remote keeps your other machines in sync">
         <div class="agents">
           <div class="agent"><span class="agent-icon"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg></span><div><b>Claude Code</b><span>hooks · CLAUDE.md</span></div></div>
           <div class="agent"><span class="agent-icon"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg></span><div><b>Codex</b><span>hooks · AGENTS.md</span></div></div>
+          <div class="agent"><span class="agent-icon"><svg class="i " viewBox="0 0 24 24" aria-hidden="true"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg></span><div><b>Cursor</b><span>hooks only</span></div></div>
         </div>
         <div class="wire" aria-hidden="true">
           <div class="lane recall"><span>index at session start</span><i></i></div>
@@ -75,6 +76,7 @@
             <ul><li><i class="dot t-feedback"></i><span>ask-before-push.md</span></li><li><i class="dot t-project"></i><span>shop-web-v3-freeze.md</span></li><li><i class="dot t-reference"></i><span>payments-runbook.md</span></li><li><i class="dot t-user"></i><span>reply-language.md</span></li></ul>
           </div>
           <div class="log">
+            <p><code>c84e1b2</code> memory: +1 ~0 -0 (cursor)</p>
             <p><code>a1f3c9e</code> memory: +1 ~0 -0 (codex: on-call)</p>
             <p><code>7b20d4a</code> memory: +1 ~0 -0 (claude-code: plan)</p>
           </div>
@@ -99,8 +101,8 @@
       <div class="features">
         <div class="feature">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>
-          <h3>Shared by both tools</h3>
-          <p>A preference you gave Codex is there the next time Claude Code starts, and the other way round. Each tool's own memory is turned off, so there is one source.</p>
+          <h3>Shared by all three</h3>
+          <p>A preference you gave Codex is there the next time Claude Code or Cursor starts. The tools' own memories are turned off, so there is one source.</p>
         </div>
         <div class="feature">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
@@ -161,7 +163,7 @@
         <div class="kicker">Get started</div>
         <h2>Set up in a few minutes</h2>
         <p class="sub">You need Python 3.11 or newer, git and <a href="https://docs.astral.sh/uv/">uv</a>. Every step that edits your tools' settings shows a diff first.</p>
-        <p class="note">Codex asks you to trust new hooks once: open <code>/hooks</code> in Codex and enable the four agent-memory hooks. The <a href="docs.html#install">docs</a> list every file <code>mem install</code> changes, and <code>mem uninstall</code> puts them back.</p>
+        <p class="note">Codex asks you to trust new hooks once: open <code>/hooks</code> in Codex and enable the four agent-memory hooks; Claude Code and Cursor need no such step. The <a href="docs.html#install">docs</a> list every file <code>mem install</code> changes, and <code>mem uninstall</code> puts them back.</p>
       </div>
       <div>
         <pre class="code"><code>uv tool install "agent-memory-git[ui]"

@@ -67,7 +67,7 @@ memories, every file `mem install` changes, upgrading and uninstalling.
 
 ## How it works
 
-![mem install wires hooks into Claude Code and Codex; at session start they load an index from the private data repository, and at the end of each turn they commit and push new memories back](https://raw.githubusercontent.com/Ki-Seki/agent-memory/main/docs/how-it-works.svg)
+![mem install wires hooks into Claude Code, Codex and Cursor; at session start they load an index from the private data repository, and at the end of each turn they commit and push new memories back](https://raw.githubusercontent.com/Ki-Seki/agent-memory/main/docs/how-it-works.svg)
 
 At session start a hook gives the agent an index of the memories that apply where it runs. The
 agent saves what is worth keeping as Markdown files, following
