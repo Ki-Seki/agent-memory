@@ -42,11 +42,13 @@ HOOK_EVENTS = [
 ]  # Codex clamps SessionEnd to 3s
 # Cursor's command-line agent, when it is not interactive, runs sessionStart and sessionEnd and nothing between,
 # so the end of a chat has to commit too. Its IDE cannot run a hook while a window closes; there stop has done it.
+# The IDE compacts a long chat, and what a message brought goes with it: preCompact has the next one bring it again.
 CURSOR_EVENTS = [
     ("sessionStart", "session-start", 15),
     ("beforeSubmitPrompt", "prompt", 10),
     ("stop", "stop", 15),
     ("sessionEnd", "session-end", 15),
+    ("preCompact", "compact", 10),
 ]
 
 

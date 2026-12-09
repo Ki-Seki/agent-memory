@@ -462,6 +462,7 @@ class CursorTest(unittest.TestCase):
         self.assertTrue(text.startswith("# Shared memory\n"))
         self.assertIn(f"staging (write new memories here): {sdir}\n", text)
         self.assertIn(f"location: cwd={self.proj}, remote=github.com/ki-seki/proj", text)
+        self.assertIn("do not put them in Cursor's own store or rules instead", text)  # it has a store of its own
         self.assertLess(len(text), 10000)
         self.assertEqual(run_hook("prompt", "cursor", first), "")  # once
         self.assertNotIn("example.com", (sdir / capture.SESSION_FILE).read_text())
@@ -480,6 +481,26 @@ class CursorTest(unittest.TestCase):
             run_hook("session-start", "cursor", {**start, "conversation_id": "c-race", "session_id": "c-race"}), ""
         )
         self.assertEqual(run_hook("prompt", "cursor", other), "")
+
+    def test_a_compacted_chat_gets_its_index_again(self):
+        # the index and the rules came with a message; when Cursor compacts the chat they are summarised away
+        ide = {"composer_mode": "agent"}
+        message = cursor_payload("c-long", "beforeSubmitPrompt", [self.proj], **ide, prompt="go on")
+        self.assertTrue(cursor_context(run_hook("prompt", "cursor", message)).startswith("# Shared memory\n"))
+        self.assertEqual(run_hook("prompt", "cursor", message), "")
+
+        compact = cursor_payload("c-long", "preCompact", [self.proj], trigger="auto", is_first_compaction=True)
+        self.assertEqual(run_hook("compact", "cursor", compact), "")
+        again = cursor_context(run_hook("prompt", "cursor", message))
+        self.assertTrue(again.startswith("# Shared memory\n"))  # as with a first message, and no notice of a switch
+        self.assertIn(str(capture.session_dir(self.data, "cursor", "c-long")), again)
+        self.assertEqual(run_hook("prompt", "cursor", message), "")  # once per compaction
+
+        # a chat that never had a message here: nothing to forget, and nothing made
+        self.assertEqual(
+            run_hook("compact", "cursor", {**compact, "conversation_id": "c-none", "session_id": "c-none"}), ""
+        )
+        self.assertFalse(capture.session_dir(self.data, "cursor", "c-none").exists())
 
     def test_a_first_message_brings_the_index_whatever_session_start_did(self):
         # a chat from before `mem install`, or one that went on after its staging folder was cleaned up
@@ -1698,11 +1719,12 @@ class InstallTest(unittest.TestCase):
             raw = mid[str(install.CURSOR_DIR / "hooks.json")]
             self.assertNotIn("\n", raw)  # still one line: the file is another tool's too
             cursor = json.loads(raw)["hooks"]
-            self.assertEqual(list(cursor), ["sessionStart", "preToolUse", "beforeSubmitPrompt", "stop", "sessionEnd"])
+            ours = ["beforeSubmitPrompt", "stop", "sessionEnd", "preCompact"]
+            self.assertEqual(list(cursor), ["sessionStart", "preToolUse", *ours])
             self.assertEqual(cursor["preToolUse"], [{"command": "otter preToolUse"}])
             self.assertEqual(cursor["sessionStart"][0], {"command": "otter sessionStart 2>/dev/null || true"})
             events = {"sessionStart": "session-start", "beforeSubmitPrompt": "prompt", "stop": "stop"}
-            for event, name in {**events, "sessionEnd": "session-end"}.items():
+            for event, name in {**events, "sessionEnd": "session-end", "preCompact": "compact"}.items():
                 hook = cursor[event][-1]["command"]  # `|| true`: Cursor takes exit 2 from a hook as a refusal
                 self.assertTrue(hook.endswith(f" -m agent_memory hook {name} --tool cursor || true"), hook)
             cli_config = json.loads(mid[str(install.CURSOR_DIR / "cli-config.json")])
@@ -1761,7 +1783,7 @@ class InstallTest(unittest.TestCase):
 
             install.install()
             doc = json.loads(hooks_file.read_text())
-            events = ["sessionStart", "beforeSubmitPrompt", "stop", "sessionEnd"]
+            events = ["sessionStart", "beforeSubmitPrompt", "stop", "sessionEnd", "preCompact"]
             self.assertEqual((doc["version"], list(doc["hooks"])), (1, events))
             self.assertIn("Cursor: chats have the memory from their next message.", said.getvalue())
             hooks = [f"Cursor {event} hook" for event in events]
