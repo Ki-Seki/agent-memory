@@ -1,6 +1,6 @@
 [project]
 name = "agent-memory-git"
-version = "0.3.0"
+version = "0.3.1"
 description = "Shared, git-backed memory for Claude Code, Codex and Cursor."
 readme = "README.md"
 license = "MIT"
