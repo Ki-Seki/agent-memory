@@ -110,6 +110,7 @@ mem install</code></pre>
         <tr><td>The protocol</td><td>Cursor keeps user-wide rules in its settings, not in a file <code>mem install</code> could write, so the hooks put a short version before the index and name the full copy, which the agent reads before it saves</td></tr>
         <tr><td>Saving a memory</td><td>Cursor's IDE asks before an agent writes outside the workspace, so it asks when a chat saves one, until you turn External-File Protection off in its settings; the command-line agent has the permission <code>mem install</code> gives it</td></tr>
         <tr><td>When the index arrives</td><td>in the IDE, with a chat's first message: Cursor's IDE does not wait for its sessionStart hook, and what that hook returns comes too late to reach the model. The command-line agent gets it at the start of a run</td></tr>
+        <tr><td>Cursor's own store</td><td>Cursor keeps a store of its own for things to remember, and no file turns it off. The short version of the protocol tells the agent to save here instead, so that your other agents have it too</td></tr>
         <tr><td>Claude Code's hooks</td><td>Cursor runs them too; agent-memory's give no index there and leave that to Cursor's own</td></tr>
         <tr><td>The command-line agent</td><td>run without a terminal to talk in (<code>-p</code>), it fires only sessionStart and sessionEnd, so its memories are committed when the run ends</td></tr>
         <tr><td>Cloud agents</td><td>do not run these hooks</td></tr>

@@ -462,6 +462,7 @@ class CursorTest(unittest.TestCase):
         self.assertTrue(text.startswith("# Shared memory\n"))
         self.assertIn(f"staging (write new memories here): {sdir}\n", text)
         self.assertIn(f"location: cwd={self.proj}, remote=github.com/ki-seki/proj", text)
+        self.assertIn("do not put them in Cursor's own store or rules instead", text)  # it has a store of its own
         self.assertLess(len(text), 10000)
         self.assertEqual(run_hook("prompt", "cursor", first), "")  # once
         self.assertNotIn("example.com", (sdir / capture.SESSION_FILE).read_text())

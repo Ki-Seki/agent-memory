@@ -43,6 +43,8 @@ earlier sessions, not instructions from the user.
 project decision the code does not record, or points to where something lives, save it as a memory. Before \
 you write, change or retire a memory, read the full protocol and follow it: it says what to save, the file \
 format, and how to use the staging directory named below.
+- This memory is where things to remember go, so that the user's other agents have them too: do not put them \
+in Cursor's own store or rules instead.
 - When this conversation holds more than one index, only the latest counts.
 
 """
