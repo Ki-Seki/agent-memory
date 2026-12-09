@@ -169,6 +169,15 @@ def prompt(payload, tool, data_dir):
     return SWITCHED + session_start(payload, tool, data_dir)
 
 
+def compacted(payload, tool):
+    """Cursor is about to compact the chat. The index and the rules came with a message, and go with what is
+    summarised away, so the next message has to bring them again."""
+    sid = payload.get("session_id")
+    if sid:
+        for data_dir in profiles.dirs():
+            capture.forget_session(capture.session_dir(data_dir, tool, str(sid)), "prompted")
+
+
 def flush(payload, tool, final):
     """Commit what the session staged, into each profile it staged in: a switch can leave some in the one
     before, written while the session still had that profile's index."""
@@ -222,6 +231,8 @@ def main(event, tool):
                 print(_context(tool, "UserPromptSubmit", text))
         elif event in ("stop", "session-end"):
             flush(payload, tool, final=event == "session-end")
+        elif event == "compact":
+            compacted(payload, tool)
         else:
             log(data_dir, f"unknown hook event {event!r}")
     except Exception:

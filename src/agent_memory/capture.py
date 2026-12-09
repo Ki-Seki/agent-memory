@@ -38,6 +38,14 @@ def read_session(sdir):
         return {}
 
 
+def forget_session(sdir, *keys):
+    """Drop these keys from a session's record, where it has one."""
+    info = read_session(sdir)
+    if any(k in info for k in keys):
+        kept = {k: v for k, v in info.items() if k not in keys}
+        atomic_write(Path(sdir) / SESSION_FILE, json.dumps(kept, ensure_ascii=False, indent=2))
+
+
 def relocate(ctx, transcript):
     """Point a throwaway folder at the project the session worked in, if any."""
     cwd = ctx.get("cwd")
